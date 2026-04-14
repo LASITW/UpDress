@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+backend/.venv*/
+
+
+# pytest
+backend/.pytest_cache/
+
+# Celery
+backend/celerybeat-schedule
+
+# Environment variables
+.env
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+
+# Node (handled by frontend/.gitignore too)
+node_modules/

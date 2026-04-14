@@ -120,10 +120,10 @@ class DepopScraper(BaseScraper):
         if not raw:
             return None
         r = raw.lower()
-        if "new" in r:
-            return "new"
         if "like new" in r or "excellent" in r:
             return "like_new"
+        if "new" in r:
+            return "new"
         if "good" in r:
             return "good"
         if "fair" in r:

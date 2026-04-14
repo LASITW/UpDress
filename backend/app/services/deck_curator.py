@@ -10,7 +10,7 @@ import random
 from datetime import datetime, timezone, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text
+from sqlalchemy import select, func, text, Float as SAFloat
 from sqlalchemy.orm import selectinload
 
 from app.models.outfit import Outfit
@@ -93,10 +93,30 @@ class DeckCurator:
                 .order_by(
                     func.cast(
                         func.jsonb_extract_path_text(Outfit.tags, "image_quality_score"),
-                        func.Float,
+                        SAFloat,
                     ).desc()
                 )
                 .limit(per_aesthetic)
+            )
+            selected.extend(result.scalars().all())
+
+        # Fallback: if aesthetic filtering didn't fill the deck, grab top-quality remaining outfits
+        if len(selected) < n:
+            selected_ids = {o.id for o in selected} | seen_ids
+            result = await self.db.execute(
+                select(Outfit)
+                .options(selectinload(Outfit.items))
+                .where(
+                    Outfit.available == True,
+                    Outfit.id.notin_(selected_ids) if selected_ids else True,
+                )
+                .order_by(
+                    func.cast(
+                        func.jsonb_extract_path_text(Outfit.tags, "image_quality_score"),
+                        SAFloat,
+                    ).desc()
+                )
+                .limit(n - len(selected))
             )
             selected.extend(result.scalars().all())
 

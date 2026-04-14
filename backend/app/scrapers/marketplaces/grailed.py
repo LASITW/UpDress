@@ -126,10 +126,10 @@ class GrailedScraper(BaseScraper):
         if not raw:
             return None
         raw_lower = raw.lower()
-        if "new" in raw_lower:
-            return "new"
         if "like new" in raw_lower or "excellent" in raw_lower:
             return "like_new"
+        if "new" in raw_lower:
+            return "new"
         if "good" in raw_lower:
             return "good"
         if "fair" in raw_lower or "used" in raw_lower:
