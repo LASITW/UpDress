@@ -180,6 +180,117 @@ SAMPLE_OUTFITS = [
     },
 ]
 
+SAMPLE_LISTINGS = [
+    {
+        "source": "grailed", "source_id": "grailed-001",
+        "url": "https://grailed.com/listings/grailed-001",
+        "title": "Nike Air Force 1 '07 White",
+        "price": 120.0, "currency": "USD",
+        "brand": "Nike", "category": "footwear", "condition": "new",
+        "images": ["https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600"],
+        "tags": {"aesthetic": ["streetwear", "sport"], "color_primary": "white", "brand_tier": "sportswear", "type": "sneaker", "fit": "regular"},
+    },
+    {
+        "source": "grailed", "source_id": "grailed-002",
+        "url": "https://grailed.com/listings/grailed-002",
+        "title": "Acne Studios Face Logo Tee",
+        "price": 180.0, "currency": "USD",
+        "brand": "Acne Studios", "category": "tops", "condition": "like_new",
+        "images": ["https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600"],
+        "tags": {"aesthetic": ["minimalist"], "color_primary": "white", "brand_tier": "luxury", "type": "tee", "fit": "slim"},
+    },
+    {
+        "source": "depop", "source_id": "depop-001",
+        "url": "https://depop.com/listings/depop-001",
+        "title": "Stüssy World Tour Hoodie Black",
+        "price": 95.0, "currency": "USD",
+        "brand": "Stüssy", "category": "tops", "condition": "good",
+        "images": ["https://images.unsplash.com/photo-1556821840-3a63f15732ce?w=600"],
+        "tags": {"aesthetic": ["streetwear"], "color_primary": "black", "brand_tier": "streetwear", "type": "hoodie", "fit": "oversized"},
+    },
+    {
+        "source": "depop", "source_id": "depop-002",
+        "url": "https://depop.com/listings/depop-002",
+        "title": "Carhartt WIP Michigan Jacket Brown",
+        "price": 145.0, "currency": "USD",
+        "brand": "Carhartt WIP", "category": "outerwear", "condition": "good",
+        "images": ["https://images.unsplash.com/photo-1544923408-75c5cef46f14?w=600"],
+        "tags": {"aesthetic": ["workwear", "streetwear"], "color_primary": "brown", "brand_tier": "streetwear", "type": "jacket", "fit": "regular"},
+    },
+    {
+        "source": "grailed", "source_id": "grailed-003",
+        "url": "https://grailed.com/listings/grailed-003",
+        "title": "Rick Owens DRKSHDW Drawstring Pants",
+        "price": 420.0, "currency": "USD",
+        "brand": "Rick Owens", "category": "bottoms", "condition": "like_new",
+        "images": ["https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=600"],
+        "tags": {"aesthetic": ["avant-garde", "dark-academia"], "color_primary": "black", "brand_tier": "luxury", "type": "trousers", "fit": "relaxed"},
+    },
+    {
+        "source": "grailed", "source_id": "grailed-004",
+        "url": "https://grailed.com/listings/grailed-004",
+        "title": "Our Legacy Borrowed Jacket Olive",
+        "price": 310.0, "currency": "USD",
+        "brand": "Our Legacy", "category": "outerwear", "condition": "good",
+        "images": ["https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=600"],
+        "tags": {"aesthetic": ["minimalist", "old-money"], "color_primary": "olive", "brand_tier": "contemporary", "type": "jacket", "fit": "relaxed"},
+    },
+    {
+        "source": "depop", "source_id": "depop-003",
+        "url": "https://depop.com/listings/depop-003",
+        "title": "Levi's 501 Original Jeans Light Wash",
+        "price": 65.0, "currency": "USD",
+        "brand": "Levi's", "category": "bottoms", "condition": "good",
+        "images": ["https://images.unsplash.com/photo-1542272604-787c3835535d?w=600"],
+        "tags": {"aesthetic": ["vintage", "workwear"], "color_primary": "blue", "brand_tier": "streetwear", "type": "jeans", "fit": "regular"},
+    },
+    {
+        "source": "grailed", "source_id": "grailed-005",
+        "url": "https://grailed.com/listings/grailed-005",
+        "title": "Uniqlo U Oversized Crew Neck Sweater",
+        "price": 45.0, "currency": "USD",
+        "brand": "Uniqlo", "category": "tops", "condition": "new",
+        "images": ["https://images.unsplash.com/photo-1434389677669-e08b4cac3105?w=600"],
+        "tags": {"aesthetic": ["minimalist"], "color_primary": "grey", "brand_tier": "contemporary", "type": "knitwear", "fit": "oversized"},
+    },
+    {
+        "source": "depop", "source_id": "depop-004",
+        "url": "https://depop.com/listings/depop-004",
+        "title": "Maison Margiela Tabi Split Toe Derby",
+        "price": 680.0, "currency": "USD",
+        "brand": "Maison Margiela", "category": "footwear", "condition": "like_new",
+        "images": ["https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=600"],
+        "tags": {"aesthetic": ["avant-garde"], "color_primary": "black", "brand_tier": "luxury", "type": "shoes", "fit": "regular"},
+    },
+    {
+        "source": "grailed", "source_id": "grailed-006",
+        "url": "https://grailed.com/listings/grailed-006",
+        "title": "Barbour Beaufort Wax Jacket Navy",
+        "price": 275.0, "currency": "USD",
+        "brand": "Barbour", "category": "outerwear", "condition": "good",
+        "images": ["https://images.unsplash.com/photo-1539109136881-3be0616acf4b?w=600"],
+        "tags": {"aesthetic": ["old-money", "workwear"], "color_primary": "navy", "brand_tier": "contemporary", "type": "jacket", "fit": "regular"},
+    },
+    {
+        "source": "depop", "source_id": "depop-005",
+        "url": "https://depop.com/listings/depop-005",
+        "title": "ACRONYM J1A-GT Gore-Tex Jacket",
+        "price": 1200.0, "currency": "USD",
+        "brand": "ACRONYM", "category": "outerwear", "condition": "like_new",
+        "images": ["https://images.unsplash.com/photo-1604176354204-9268737828e4?w=600"],
+        "tags": {"aesthetic": ["techwear"], "color_primary": "black", "brand_tier": "luxury", "type": "jacket", "fit": "regular"},
+    },
+    {
+        "source": "grailed", "source_id": "grailed-007",
+        "url": "https://grailed.com/listings/grailed-007",
+        "title": "Stüssy 8 Ball Pigment Dyed Tee",
+        "price": 75.0, "currency": "USD",
+        "brand": "Stüssy", "category": "tops", "condition": "new",
+        "images": ["https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?w=600"],
+        "tags": {"aesthetic": ["streetwear", "y2k"], "color_primary": "purple", "brand_tier": "streetwear", "type": "tee", "fit": "relaxed"},
+    },
+]
+
 SAMPLE_BRANDS = [
     {"name": "Nike", "tier": "streetwear", "aesthetic_tags": ["streetwear", "athleisure"], "price_range": "$$"},
     {"name": "Acne Studios", "tier": "contemporary", "aesthetic_tags": ["minimalist", "scandinavian"], "price_range": "$$$"},
@@ -198,6 +309,15 @@ SAMPLE_BRANDS = [
 
 async def seed():
     async with Session() as db:
+        # Clear existing data
+        await db.execute(text("DELETE FROM outfit_items"))
+        await db.execute(text("DELETE FROM swipes"))
+        await db.execute(text("DELETE FROM bookmarks"))
+        await db.execute(text("DELETE FROM outfits"))
+        await db.execute(text("DELETE FROM listings"))
+        await db.execute(text("DELETE FROM brands"))
+        print("Cleared existing data.")
+
         # Insert outfits
         for outfit in SAMPLE_OUTFITS:
             oid = uuid.uuid4()
@@ -234,8 +354,37 @@ async def seed():
                 },
             )
 
+        # Insert listings
+        for listing in SAMPLE_LISTINGS:
+            lid = uuid.uuid4()
+            await db.execute(
+                text("""
+                    INSERT INTO listings
+                        (id, source, source_id, url, title, price, currency,
+                         brand, category, condition, images, tags, available, scraped_at)
+                    VALUES
+                        (:id, :source, :source_id, :url, :title, :price, :currency,
+                         :brand, :category, :condition, :images, CAST(:tags AS jsonb),
+                         true, NOW())
+                """),
+                {
+                    "id": lid,
+                    "source": listing["source"],
+                    "source_id": listing["source_id"],
+                    "url": listing["url"],
+                    "title": listing["title"],
+                    "price": listing["price"],
+                    "currency": listing["currency"],
+                    "brand": listing["brand"],
+                    "category": listing["category"],
+                    "condition": listing["condition"],
+                    "images": listing["images"],
+                    "tags": json.dumps(listing["tags"]),
+                },
+            )
+
         await db.commit()
-        print(f"Seeded {len(SAMPLE_OUTFITS)} outfits and {len(SAMPLE_BRANDS)} brands.")
+        print(f"Seeded {len(SAMPLE_OUTFITS)} outfits, {len(SAMPLE_LISTINGS)} listings, and {len(SAMPLE_BRANDS)} brands.")
 
 
 if __name__ == "__main__":
