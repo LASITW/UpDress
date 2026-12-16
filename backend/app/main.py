@@ -11,7 +11,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from app.core.config import settings
 from app.core.logging_config import configure_logging
 from app.core.rate_limit import limiter
-from app.api.routes import deck, swipes, outfits, listings, feed, brands, bookmarks
+from app.api.routes import deck, swipes, outfits, listings, feed, brands, bookmarks, profile
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -52,9 +52,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-Session-ID"],
-    expose_headers=["X-Session-ID"],
+    expose_headers=["X-Session-ID", "X-Total-Count"],
     max_age=600,
 )
 
@@ -68,6 +68,7 @@ app.include_router(listings.router)
 app.include_router(feed.router)
 app.include_router(brands.router)
 app.include_router(bookmarks.router)
+app.include_router(profile.router)
 
 
 # ---------------------------------------------------------------------------

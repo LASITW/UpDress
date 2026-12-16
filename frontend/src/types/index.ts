@@ -65,5 +65,28 @@ export interface Brand {
   is_followed: boolean;
 }
 
+export type ShopFor = "men" | "women" | "all";
+
+export interface Profile {
+  shop_for: ShopFor | null; // null until the first-visit setup is done
+  vibes: string[];
+  total_swipes: number;
+  leaning: { aesthetic: string[]; color: string[]; type: string[] };
+}
+
+export interface Vibe {
+  name: string;
+  count: number;
+  images: string[];
+}
+
+export interface Because {
+  outfit: Outfit;
+  listings: Listing[];
+}
+
+/** Swipes needed before For You has enough to go on. */
+export const SWIPES_TO_UNLOCK = 10;
+
 export type SwipeDirection = "right" | "left";
 export type SwipeEventType = "swipe" | "save" | "tap" | "buy" | "share" | "swipe_after_detail";

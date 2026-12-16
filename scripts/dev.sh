@@ -108,9 +108,9 @@ cmd_start() {
   OUTFIT_COUNT=$(docker compose exec -T db psql -U clothss -d clothss -tAc \
     "SELECT COUNT(*) FROM outfits;" 2>/dev/null || echo "0")
   if [[ "${OUTFIT_COUNT// /}" == "0" ]]; then
-    info "Database is empty — seeding sample data …"
-    docker compose exec -T backend python /app/scripts/seed_db.py
-    success "Sample data loaded"
+    info "Database is empty — loading products from brand stores in the background"
+    info "First run takes 20-30 minutes and downloads a 600 MB image model; items appear as each store finishes"
+    docker compose exec -d backend python -m app.services.catalog
   else
     info "Database already has data ($OUTFIT_COUNT outfits) — skipping seed"
   fi

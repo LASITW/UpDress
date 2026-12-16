@@ -5,6 +5,7 @@ from typing import AsyncGenerator
 from fastapi import Header, HTTPException, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from app.db.base import AsyncSessionLocal
 from app.models.session import Session
@@ -20,8 +21,8 @@ async def get_session_id(
     db: AsyncSession = Depends(get_db),
 ) -> uuid.UUID:
     """
-    Read X-Session-ID header. If missing or unknown, create a new session row
-    and return the new session_id. Frontend stores this in localStorage.
+    Read X-Session-ID header. The frontend generates this ID and keeps it in
+    localStorage; an ID we haven't seen gets a session row under that same ID.
     """
     if x_session_id:
         try:
@@ -38,7 +39,17 @@ async def get_session_id(
             await db.commit()
             return session_uuid
 
-    # Create new session
+        # First visit: keep the ID the browser generated, or it would get a fresh
+        # session (and lose its taste) on every request. Several requests arrive
+        # at once on first load, hence the conflict clause.
+        await db.execute(
+            insert(Session)
+            .values(session_id=session_uuid, preference_vector={}, vibes=[])
+            .on_conflict_do_nothing()
+        )
+        await db.commit()
+        return session_uuid
+
     new_session = Session()
     db.add(new_session)
     await db.commit()

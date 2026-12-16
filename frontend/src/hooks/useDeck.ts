@@ -3,19 +3,25 @@ import { useQuery } from "@tanstack/react-query";
 import { getDeck } from "../lib/api";
 import { useSwipeStore } from "../store/swipeStore";
 
+const RECENT = 3; // swiped cards that still count when spacing brands out
+
+function fetchMore() {
+  const { deck, currentIndex } = useSwipeStore.getState();
+  return getDeck(deck.slice(Math.max(0, currentIndex - RECENT)).map((card) => card.id));
+}
+
 export function useDeck() {
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["deck"],
-    queryFn: getDeck,
-    staleTime: 60_000,
-    refetchOnWindowFocus: false,
+    queryFn: fetchMore,
+    staleTime: Infinity, // topped up by SwipeDeck as cards run low
   });
 
-  const setDeck = useSwipeStore((s) => s.setDeck);
+  const addCards = useSwipeStore((s) => s.addCards);
 
   useEffect(() => {
-    if (data) setDeck(data);
-  }, [data, setDeck]);
+    if (data) addCards(data);
+  }, [data, addCards]);
 
-  return { isLoading, error, refetch };
+  return { isLoading, isError, isFetching, refetch };
 }

@@ -122,7 +122,7 @@ REDIS_URL=rediss://:your_password@redis-host:6379/0
 | Task | Schedule | Purpose |
 |---|---|---|
 | `scrape_editorial_sources` | Daily at 02:00 UTC | Scrape Highsnobiety, END lookbooks |
-| `scrape_marketplace_listings` | Every 6 hours | Grailed, Depop listing ingestion |
+| `refresh_brand_catalog` | Every 6 hours | Current products and looks from brand stores |
 | `compute_brand_vectors` | Daily at 03:30 UTC | Mean CLIP embedding per brand (≥5 listings) |
 | `update_trending_scores` | Hourly at :05 | 7-day rolling swipe-right rate per outfit |
 | `retry_low_completeness_outfits` | Nightly at 04:00 | Re-attempt item linkage for outfits with <30% completeness |

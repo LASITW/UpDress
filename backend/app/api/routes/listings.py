@@ -1,14 +1,17 @@
 import uuid
 import re
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from sqlalchemy import select
 
 from app.core.dependencies import get_db, get_session_id
 from app.core.rate_limit import limiter
 from app.models.listing import Listing
 from app.schemas.listing import ListingOut
+from app.services.deck_curator import DeckCurator
 
 router = APIRouter(prefix="/listings", tags=["listings"])
 logger = logging.getLogger(__name__)
@@ -30,6 +33,7 @@ _BRAND_PATTERN = re.compile(r"^[\w\s\-&.]{1,80}$")
 @limiter.limit("60/minute")
 async def browse_listings(
     request: Request,
+    response: Response,
     aesthetic: list[str] | None = Query(default=None),
     type: str | None = Query(default=None, max_length=50),
     color: str | None = Query(default=None, max_length=30),
@@ -38,12 +42,16 @@ async def browse_listings(
     price_min: float | None = Query(default=None, ge=0, le=100_000),
     price_max: float | None = Query(default=None, ge=0, le=100_000),
     condition: str | None = Query(default=None),
+    sort: Literal["featured", "newest", "price_low", "price_high"] = Query(default="featured"),
     page: int = Query(default=1, ge=1, le=1000),
     page_size: int = Query(default=40, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     session_id: uuid.UUID = Depends(get_session_id),
 ):
-    """Browse marketplace listings with optional filters."""
+    """
+    The general shop for the section this session shops. Not personalised: that is
+    /feed. X-Total-Count holds the match count.
+    """
 
     # Validate enum filter values
     if condition and condition not in _VALID_CONDITIONS:
@@ -63,35 +71,13 @@ async def browse_listings(
     if price_min is not None and price_max is not None and price_min > price_max:
         raise HTTPException(status_code=422, detail="price_min must not exceed price_max")
 
-    filters = [Listing.available == True]
-
-    if brand:
-        # SQLAlchemy parameterises this — safe from SQL injection
-        filters.append(Listing.brand.ilike(f"%{brand}%"))
-    if condition:
-        filters.append(Listing.condition == condition)
-    if price_min is not None:
-        filters.append(Listing.price >= price_min)
-    if price_max is not None:
-        filters.append(Listing.price <= price_max)
-    if type:
-        filters.append(Listing.tags["type"].astext == type)
-    if color:
-        filters.append(Listing.tags["color_primary"].astext == color)
-    if brand_tier:
-        filters.append(Listing.tags["brand_tier"].astext == brand_tier)
-    if aesthetic:
-        for a in aesthetic:
-            filters.append(Listing.tags["aesthetic"].contains([a]))
-
-    result = await db.execute(
-        select(Listing)
-        .where(and_(*filters))
-        .order_by(Listing.scraped_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+    listings, total = await DeckCurator(db).browse(
+        session_id, page, page_size, sort=sort,
+        aesthetic=aesthetic, type=type, color=color, brand_tier=brand_tier, brand=brand,
+        price_min=price_min, price_max=price_max, condition=condition,
     )
-    return result.scalars().all()
+    response.headers["X-Total-Count"] = str(total)
+    return listings
 
 
 @router.get("/{listing_id}", response_model=ListingOut)

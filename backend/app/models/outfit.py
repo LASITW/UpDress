@@ -19,6 +19,7 @@ class Outfit(Base):
     source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     tags: Mapped[dict] = mapped_column(JSONB, default=dict)
+    gender: Mapped[str | None] = mapped_column(String(10), nullable=True)  # men | women
     clip_embedding: Mapped[list | None] = mapped_column(Vector(512), nullable=True)
     completeness_score: Mapped[float] = mapped_column(Float, default=0.0)
     trending_score: Mapped[float] = mapped_column(Float, default=0.0)

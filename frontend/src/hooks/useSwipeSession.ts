@@ -1,39 +1,30 @@
 import { useCallback } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { recordSwipe } from "../lib/api";
 import { useSwipeStore } from "../store/swipeStore";
-import type { SwipeDirection, SwipeEventType } from "../types";
+import type { SwipeDirection } from "../types";
 
 export function useSwipeSession() {
-  const { advance, appendCard, markSeen } = useSwipeStore();
+  const advance = useSwipeStore((s) => s.advance);
+  const queryClient = useQueryClient();
 
-  const mutation = useMutation({
-    mutationFn: ({
-      outfitId,
-      direction,
-      eventType,
-    }: {
-      outfitId: string;
-      direction: SwipeDirection;
-      eventType?: SwipeEventType;
-    }) => recordSwipe(outfitId, direction, eventType),
-
-    onSuccess: (data) => {
-      // Append the pre-fetched next card from server
-      if (data.next_card) {
-        appendCard(data.next_card);
+  const { mutate } = useMutation({
+    mutationFn: ({ outfitId, direction }: { outfitId: string; direction: SwipeDirection }) =>
+      recordSwipe(outfitId, direction),
+    onSuccess: () => {
+      for (const key of ["profile", "feed"]) {
+        queryClient.invalidateQueries({ queryKey: [key] });
       }
     },
   });
 
   const swipe = useCallback(
-    (outfitId: string, direction: SwipeDirection, eventType?: SwipeEventType) => {
+    (outfitId: string, direction: SwipeDirection) => {
       advance();
-      markSeen(outfitId);
-      mutation.mutate({ outfitId, direction, eventType });
+      mutate({ outfitId, direction });
     },
-    [advance, markSeen, mutation]
+    [advance, mutate]
   );
 
-  return { swipe, isPending: mutation.isPending };
+  return { swipe };
 }

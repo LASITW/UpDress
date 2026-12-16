@@ -1,5 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { StyleSetup } from "./components/profile/StyleSetup";
+import { useProfile } from "./hooks/useProfile";
 import { Navbar } from "./components/layout/Navbar";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { SwipePage } from "./pages/SwipePage";
@@ -19,11 +21,18 @@ const queryClient = new QueryClient({
   },
 });
 
+/** First visit: choose a section before anything is ranked. */
+function FirstVisit() {
+  const { data: profile } = useProfile();
+  return profile && !profile.shop_for ? <StyleSetup profile={profile} /> : null;
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Navbar />
+        <FirstVisit />
         <ErrorBoundary>
           <Routes>
             <Route path="/" element={<Navigate to="/swipe" replace />} />

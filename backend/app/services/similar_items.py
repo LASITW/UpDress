@@ -19,19 +19,20 @@ class SimilarItemsService:
     ) -> list[Outfit]:
         """Return outfits with nearest CLIP embeddings (cosine similarity)."""
         result = await self.db.execute(
-            select(Outfit.clip_embedding).where(Outfit.id == outfit_id)
+            select(Outfit.clip_embedding, Outfit.gender).where(Outfit.id == outfit_id)
         )
         row = result.one_or_none()
         if not row or row[0] is None:
             return []
 
-        embedding = row[0]
+        embedding, gender = row
 
         similar = await self.db.execute(
             select(Outfit)
             .options(selectinload(Outfit.items))
             .where(
                 Outfit.id != outfit_id,
+                Outfit.gender == gender,
                 Outfit.available == True,
                 Outfit.clip_embedding.is_not(None),
             )

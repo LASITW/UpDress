@@ -12,11 +12,10 @@ const AESTHETICS = [
 
 const TYPES = [
   "t-shirt", "hoodie", "jacket", "coat", "shirt", "sweater",
-  "jeans", "trousers", "shorts", "sneakers", "boots", "hat", "bag",
+  "jeans", "trousers", "shorts", "dress", "skirt", "sneakers", "boots", "hat", "bag",
 ];
 
 const BRAND_TIERS = ["luxury", "designer", "streetwear", "contemporary", "sportswear", "fast-fashion"];
-const CONDITIONS = ["new", "like_new", "good", "fair"];
 
 interface FilterSelectProps {
   label: string;
@@ -52,7 +51,7 @@ export function FilterPanel({ filters, onChange, onClear }: FilterPanelProps) {
   const hasFilters = Object.values(filters).some(Boolean);
 
   return (
-    <aside className="w-64 flex-shrink-0 space-y-6">
+    <aside className="w-full md:w-64 flex-shrink-0 space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold text-white">Filters</h2>
         {hasFilters && (
@@ -79,12 +78,6 @@ export function FilterPanel({ filters, onChange, onClear }: FilterPanelProps) {
         options={BRAND_TIERS}
         value={filters.brand_tier ?? ""}
         onChange={(v) => onChange("brand_tier", v)}
-      />
-      <FilterSelect
-        label="Condition"
-        options={CONDITIONS}
-        value={filters.condition ?? ""}
-        onChange={(v) => onChange("condition", v)}
       />
 
       {/* Price range */}

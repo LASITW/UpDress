@@ -1,9 +1,11 @@
 import { getSessionId } from "./session";
-import type { Outfit, Listing, Brand, SwipeDirection, SwipeEventType } from "../types";
+import type {
+  Because, Brand, Listing, Outfit, Profile, ShopFor, SwipeDirection, SwipeEventType, Vibe,
+} from "../types";
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function send(path: string, options: RequestInit = {}): Promise<Response> {
   const res = await fetch(`${BASE_URL}${path}`, {
     ...options,
     headers: {
@@ -15,19 +17,34 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     throw new Error(`API error ${res.status}: ${await res.text()}`);
   }
-  return res.json();
+  return res;
 }
 
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await send(path, options);
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+// ── Profile ───────────────────────────────────────────────────────────────
+export const getProfile = (): Promise<Profile> => request("/profile");
+
+export const saveProfile = (profile: { shop_for: ShopFor; vibes: string[] }): Promise<Profile> =>
+  request("/profile", { method: "PUT", body: JSON.stringify(profile) });
+
+export const getVibes = (shopFor: ShopFor): Promise<Vibe[]> =>
+  request(`/vibes?shop_for=${shopFor}`);
+
 // ── Deck ──────────────────────────────────────────────────────────────────
-export const getDeck = (): Promise<Outfit[]> =>
-  request("/deck");
+/** `queued`: cards already in hand, in order, so the new ones follow on from them. */
+export const getDeck = (queued: string[]): Promise<Outfit[]> =>
+  request(`/deck?${new URLSearchParams(queued.map((id) => ["queued", id]))}`);
 
 // ── Swipes ────────────────────────────────────────────────────────────────
 export const recordSwipe = (
   outfitId: string,
   direction: SwipeDirection,
   eventType: SwipeEventType = "swipe"
-): Promise<{ id: string; next_card: Outfit | null }> =>
+): Promise<{ id: string }> =>
   request("/swipes", {
     method: "POST",
     body: JSON.stringify({ outfit_id: outfitId, direction, event_type: eventType }),
@@ -41,19 +58,27 @@ export const getSimilarOutfits = (id: string): Promise<Outfit[]> =>
   request(`/outfits/${id}/similar`);
 
 // ── Listings ──────────────────────────────────────────────────────────────
-export const browseListings = (params: Record<string, string | number>): Promise<Listing[]> => {
-  const qs = new URLSearchParams(
-    Object.entries(params).map(([k, v]) => [k, String(v)])
-  ).toString();
-  return request(`/listings?${qs}`);
-};
+export type BrowseSort = "featured" | "newest" | "price_low" | "price_high";
+
+export async function browseListings(
+  filters: Record<string, string>,
+  sort: BrowseSort,
+  page: number
+): Promise<{ listings: Listing[]; total: number }> {
+  const set = Object.entries(filters).filter(([, v]) => v !== "");
+  const qs = new URLSearchParams([...set, ["sort", sort], ["page", String(page)]]);
+  const res = await send(`/listings?${qs}`);
+  return { listings: await res.json(), total: Number(res.headers.get("X-Total-Count")) };
+}
 
 export const getListing = (id: string): Promise<Listing> =>
   request(`/listings/${id}`);
 
 // ── Feed ──────────────────────────────────────────────────────────────────
-export const getFeed = (page = 1): Promise<Listing[]> =>
-  request(`/feed?page=${page}`);
+export const getFeed = (page: number, type: string): Promise<Listing[]> =>
+  request(`/feed?page=${page}${type ? `&type=${type}` : ""}`);
+
+export const getBecause = (): Promise<Because[]> => request("/feed/because");
 
 // ── Brands ────────────────────────────────────────────────────────────────
 export const getRecommendedBrands = (): Promise<Brand[]> =>

@@ -8,7 +8,6 @@ Tests cover:
   - Direction and event_type validation (422 on invalid)
   - All valid event types accepted
   - Preference vector updated after swipe
-  - next_card field in response
 """
 import uuid
 from datetime import datetime, timezone

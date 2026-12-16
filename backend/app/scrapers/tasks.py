@@ -13,13 +13,14 @@ Celery tasks — scraping and outfit ingestion pipeline.
 
 Celery beat schedules:
 - scrape_editorial_sources: every 24h
-- scrape_marketplace_listings: every 6h
+- refresh_brand_catalog: every 6h
 - compute_brand_vectors: every 24h
 - update_trending_scores: every 1h
 """
 import asyncio
 import hashlib
 import logging
+import re
 from datetime import datetime, timezone, timedelta
 
 import httpx
@@ -58,8 +59,10 @@ celery_app.conf.update(
             "task": "app.scrapers.tasks.scrape_editorial_sources",
             "schedule": crontab(hour=2, minute=0),
         },
-        "scrape-marketplaces-6h": {
-            "task": "app.scrapers.tasks.scrape_marketplace_listings",
+        # Grailed and Depop block automated visits, so scrape_marketplace_listings
+        # is no longer scheduled; it can still be queued by hand.
+        "refresh-brand-catalog-6h": {
+            "task": "app.scrapers.tasks.refresh_brand_catalog",
             "schedule": crontab(minute=0, hour="*/6"),
         },
         "compute-brand-vectors-daily": {
@@ -75,6 +78,11 @@ celery_app.conf.update(
             "schedule": crontab(hour=4, minute=0),
         },
     },
+)
+
+
+_BLOCK_PAGE = re.compile(
+    r"not authori[sz]ed|access denied|just a moment|verify you are|^www\.", re.I
 )
 
 
@@ -199,7 +207,10 @@ async def _ingest_outfit(db: AsyncSession, raw: RawOutfit) -> Outfit | None:
 
 async def _ingest_listing(db: AsyncSession, raw: RawListing) -> Listing | None:
     """Ingest a single marketplace listing, skipping duplicates."""
-    from app.scrapers.base import listing_dedup_key
+    # Block and bot-check pages parse as "listings" with a heading but no photos
+    if not raw.images or _BLOCK_PAGE.search(raw.title):
+        logger.warning("Rejected %s listing %s: no product content", raw.source, raw.url)
+        return None
 
     # Dedup check
     existing = await db.execute(
@@ -255,6 +266,14 @@ def scrape_editorial_sources():
                     logger.error(f"Scraper {scraper.source} failed: {e}")
 
     _run(_run_scrapers())
+
+
+@celery_app.task(name="app.scrapers.tasks.refresh_brand_catalog")
+def refresh_brand_catalog():
+    """Load current products and looks from brands' own stores."""
+    from app.services.catalog import refresh_catalog
+
+    _run(refresh_catalog())
 
 
 @celery_app.task(name="app.scrapers.tasks.scrape_marketplace_listings")

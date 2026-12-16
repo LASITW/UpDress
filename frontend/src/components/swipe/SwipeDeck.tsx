@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   motion,
   useMotionValue,
@@ -15,7 +15,7 @@ const SWIPE_THRESHOLD = 100;   // px offset to trigger swipe
 const VELOCITY_THRESHOLD = 500; // px/s velocity to trigger swipe
 
 export function SwipeDeck() {
-  const { isLoading, refetch } = useDeck();
+  const { isLoading, isError, isFetching, refetch } = useDeck();
   const { deck, currentIndex } = useSwipeStore();
   const { swipe } = useSwipeSession();
 
@@ -24,36 +24,43 @@ export function SwipeDeck() {
   const likeOpacity = useTransform(x, [20, 100], [0, 1]);
   const nopeOpacity = useTransform(x, [-100, -20], [1, 0]);
   const controls = useAnimation();
+  const swiping = useRef(false);
 
   const visibleCards = deck.slice(currentIndex, currentIndex + 3);
   const topCard = visibleCards[0];
 
+  // Refetch when deck is nearly exhausted
+  useEffect(() => {
+    if (deck.length > 0 && currentIndex >= deck.length - 8) refetch();
+  }, [currentIndex, deck.length, refetch]);
+
+  const triggerSwipe = useCallback(
+    async (direction: "right" | "left") => {
+      // Ignore input while a card is flying off, or it would be swiped twice
+      if (!topCard || swiping.current) return;
+      swiping.current = true;
+      try {
+        const target = direction === "right" ? 600 : -600;
+        await controls.start({ x: target, opacity: 0, transition: { duration: 0.3 } });
+        controls.set({ x: 0, opacity: 1 });
+        x.set(0);
+        swipe(topCard.id, direction);
+      } finally {
+        swiping.current = false;
+      }
+    },
+    [topCard, controls, x, swipe]
+  );
+
   // Keyboard support
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!topCard) return;
       if (e.key === "ArrowRight") triggerSwipe("right");
       if (e.key === "ArrowLeft") triggerSwipe("left");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [topCard]);
-
-  // Refetch when deck is nearly exhausted
-  useEffect(() => {
-    if (deck.length > 0 && currentIndex >= deck.length - 5) {
-      refetch();
-    }
-  }, [currentIndex, deck.length]);
-
-  async function triggerSwipe(direction: "right" | "left") {
-    if (!topCard) return;
-    const target = direction === "right" ? 600 : -600;
-    await controls.start({ x: target, opacity: 0, transition: { duration: 0.3 } });
-    controls.set({ x: 0, opacity: 1 });
-    x.set(0);
-    swipe(topCard.id, direction);
-  }
+  }, [triggerSwipe]);
 
   function onDragEnd(_: unknown, info: PanInfo) {
     const shouldSwipeRight =
@@ -71,7 +78,7 @@ export function SwipeDeck() {
     }
   }
 
-  if (isLoading) {
+  if (isLoading || (!topCard && isFetching)) {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="w-12 h-12 rounded-full border-2 border-violet-500 border-t-transparent animate-spin" />
@@ -82,19 +89,23 @@ export function SwipeDeck() {
   if (!topCard) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4 text-zinc-500">
-        <p className="text-lg">You&apos;ve seen everything for now</p>
+        <p className="text-lg">
+          {isError ? "Couldn't load looks" : "You've seen every look in this section"}
+        </p>
         <button
           onClick={() => refetch()}
           className="px-6 py-2 bg-violet-700 text-white rounded-full text-sm hover:bg-violet-600 transition-colors"
         >
-          Load more
+          Check again
         </button>
       </div>
     );
   }
 
   return (
-    <div className="relative w-full h-full select-none">
+    <div className="flex flex-col w-full h-full select-none">
+      {/* Card stack: takes whatever height the buttons leave */}
+      <div className="relative flex-1 min-h-0">
       {/* Background cards (stack effect) */}
       {visibleCards.slice(1).map((card, idx) => (
         <SwipeCard
@@ -134,9 +145,10 @@ export function SwipeDeck() {
 
         <SwipeCard outfit={topCard} isTop stackIndex={0} />
       </motion.div>
+      </div>
 
-      {/* Action buttons */}
-      <div className="absolute -bottom-16 left-0 right-0 flex justify-center gap-6">
+      {/* Action buttons: top margin clears the 24px the stacked cards peek out below */}
+      <div className="shrink-0 mt-10 flex justify-center gap-6">
         <button
           onClick={() => triggerSwipe("left")}
           className="w-14 h-14 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-red-400 hover:bg-zinc-700 transition-colors shadow-lg"

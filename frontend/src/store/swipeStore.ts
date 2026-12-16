@@ -4,34 +4,24 @@ import type { Outfit } from "../types";
 interface SwipeStore {
   deck: Outfit[];
   currentIndex: number;
-  seenIds: Set<string>;
-  setDeck: (cards: Outfit[]) => void;
-  appendCard: (card: Outfit) => void;
+  addCards: (cards: Outfit[]) => void;
   advance: () => void;
-  markSeen: (id: string) => void;
+  clearDeck: () => void;
 }
 
 export const useSwipeStore = create<SwipeStore>((set) => ({
   deck: [],
   currentIndex: 0,
-  seenIds: new Set(),
 
-  setDeck: (cards) =>
-    set({
-      deck: cards,
-      currentIndex: 0,
-      seenIds: new Set(cards.map((c) => c.id)),
+  // New cards join the back of the deck, so the one on screen never changes
+  addCards: (cards) =>
+    set((state) => {
+      const known = new Set(state.deck.map((c) => c.id));
+      const fresh = cards.filter((c) => !known.has(c.id));
+      return fresh.length ? { deck: [...state.deck, ...fresh] } : state;
     }),
 
-  appendCard: (card) =>
-    set((state) => ({
-      deck: [...state.deck, card],
-      seenIds: new Set([...state.seenIds, card.id]),
-    })),
+  advance: () => set((state) => ({ currentIndex: state.currentIndex + 1 })),
 
-  advance: () =>
-    set((state) => ({ currentIndex: state.currentIndex + 1 })),
-
-  markSeen: (id) =>
-    set((state) => ({ seenIds: new Set([...state.seenIds, id]) })),
+  clearDeck: () => set({ deck: [], currentIndex: 0 }),
 }));

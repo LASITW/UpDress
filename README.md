@@ -40,7 +40,7 @@ No account required — preferences live in an anonymous session (UUID in localS
 | Database | PostgreSQL 16 + pgvector |
 | ORM | SQLAlchemy 2.0 (async) + asyncpg |
 | Task queue | Celery 5 + Redis |
-| ML inference | OpenAI CLIP via HuggingFace API (self-hosted swap: one env var) |
+| ML inference | CLIP ViT-B/32 running locally (ONNX, CPU) |
 | Scraping | Playwright + httpx |
 | Rate limiting | slowapi |
 
@@ -64,7 +64,7 @@ FastAPI (uvicorn)
 
 Celery Workers (Redis broker)
     ├── scrape_editorial_sources     — daily @ 02:00 UTC
-    ├── scrape_marketplace_listings  — every 6 hours
+    ├── refresh_brand_catalog        — every 6 hours
     ├── update_trending_scores       — hourly @ :05
     ├── compute_brand_vectors        — daily @ 03:30 UTC
     └── retry_low_completeness_outfits — nightly @ 04:00
@@ -75,6 +75,21 @@ PostgreSQL (pgvector)
     ├── outfits.tags             — GIN index (JSONB)
     └── listings.tags            — GIN index (JSONB)
 ```
+
+### How recommendations work
+
+1. **Section.** Each session shops men's, women's or everything. Items are sorted by the
+   stores' own labels; unisex items appear in both.
+2. **Style tags.** `app/ml/local_clip.py` runs CLIP on the CPU during import. It scores every
+   item against 14 aesthetics relative to the rest of the catalogue, and finds the photo in
+   each gallery that shows a whole outfit for the swipe deck.
+3. **Taste.** `app/services/taste.py` mixes how similar an item looks to your likes (and
+   unlike your passes), the preference vector below, and the vibes you picked, which fade as
+   swipes build up. Only Discover and For You
+   use it: For You stays locked until 10 swipes, and Browse is the same for everyone in a section.
+4. **Exploration.** Half of the first deck tests new styles, easing to a fifth by 40 swipes.
+5. **Brand variety.** A brand gets at most 4 of the 20 cards in a deck, with at least 3 cards
+   from other brands in between (`BRAND_SHARE` and `BRAND_GAP` in `deck_curator.py`).
 
 ### Preference Vector
 
@@ -225,6 +240,12 @@ The `ClassifierClient` reads this env var at startup.
 | `DepopScraper` | Marketplace | Listings | 0.4 RPS |
 | `VintedScraper` | Marketplace | Listings | 0.5 RPS |
 | `NikeScraper` | Brand | Listings | 0.8 RPS |
+| `BrandStoreScraper` | Brands' own shops | Listings + looks | 1 request per store |
+
+Browse and the swipe deck are filled by `BrandStoreScraper`. Refresh by hand with
+`docker compose exec backend python -m app.services.catalog` (20-60 minutes the first time,
+a few minutes after). Grailed and Depop block
+automated visits, so they are no longer scheduled.
 
 All scrapers inherit from `BaseScraper` which provides:
 - Token-bucket rate limiting
@@ -248,6 +269,8 @@ Interactive docs available at `http://localhost:8000/docs` (development only).
 | `GET` | `/listings` | Browse with filters |
 | `GET` | `/listings/{id}` | Listing detail |
 | `GET` | `/feed` | Personalised listing feed |
+| `GET` / `PUT` | `/profile` | Section, vibes and learned style |
+| `GET` | `/vibes` | Aesthetics to pick from, with sample photos |
 | `GET` | `/brands/recommended` | Brand recommendations |
 | `GET` | `/brands/{name}` | Brand profile |
 | `GET` | `/brands/{name}/listings` | Brand's listings |

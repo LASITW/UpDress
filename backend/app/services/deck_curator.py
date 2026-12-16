@@ -1,53 +1,136 @@
 """
-Deck Curator — assembles swipe decks and personalised product feeds.
+Deck Curator: picks what each page shows.
 
-Cold-start (< 10 swipes): maximally diverse deck, 1-2 outfits per aesthetic.
-Scored (>= 10 swipes): 80% preference-matched + 20% exploration.
+  Discover — swipe cards (get_deck)
+  Browse   — the general shop, not personalised (browse)
+  For You  — only close matches to this person's likes (for_you, because_you_liked)
+
+Every deck mixes looks that match the session's taste with looks that test it.
+Early on it mostly explores, because a swipe on something unfamiliar teaches
+more; the balance shifts towards matches as swipes build up.
 """
 import uuid
-import math
-import random
-from datetime import datetime, timezone, timedelta
+from collections import Counter
 
+import numpy as np
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text, Float as SAFloat
 from sqlalchemy.orm import selectinload
 
-from app.models.outfit import Outfit
-from app.models.swipe import Swipe
-from app.models.session import Session
 from app.models.listing import Listing
-from app.services.preference_engine import PreferenceEngine
+from app.models.outfit import Outfit, OutfitItem
+from app.models.session import Session
+from app.models.swipe import Swipe
+from app.services import taste as tastes
+from app.services.catalog_index import CatalogIndex, listing_index, outfit_index
 
 DECK_SIZE = 20
-EXPLORATION_FRACTION = 0.20
-COLD_START_THRESHOLD = 10
-
-AESTHETICS = [
-    "streetwear", "minimalist", "preppy", "old-money", "gorpcore",
-    "techwear", "y2k", "vintage", "workwear", "cottagecore",
-    "dark-academia", "avant-garde", "sport", "luxury-casual",
-]
-
-
-def _recency_bonus(created_at: datetime) -> float:
-    """Max +0.20 for outfits created in the last 7 days, decays to 0 at 30 days."""
-    days_old = (datetime.now(timezone.utc) - created_at.replace(tzinfo=timezone.utc)).days
-    return max(0.0, 0.20 * (1 - days_old / 30))
+EXPLORE_START = 0.5      # share of the deck that explores at zero swipes
+EXPLORE_FLOOR = 0.2
+EXPLORE_SETTLES = 40     # swipes to get from one to the other
+FOR_YOU_SIZE = 300       # how deep For You goes before it stops being "for you"
+ROWS, ROW_SIZE = 3, 8    # "because you liked" rows
+SHORTLIST = 4            # matches are sampled from the best n * SHORTLIST
+BRAND_SHARE = 0.2        # most of one deck that can be a single brand
+BRAND_GAP = 3            # cards from other brands between two from the same one
 
 
-def _quality_bonus(tags: dict) -> float:
-    return tags.get("image_quality_score", 0.0) * 0.10
+def explore_share(total_swipes: int) -> float:
+    progress = min(total_swipes / EXPLORE_SETTLES, 1.0)
+    return EXPLORE_START + (EXPLORE_FLOOR - EXPLORE_START) * progress
 
 
-def _trending_bonus(trending_score: float) -> float:
-    return min(trending_score, 1.0) * 0.20
+def space_brands(
+    index: CatalogIndex, rows: list[int], before: list[str], rng: np.random.Generator
+) -> list[int]:
+    """
+    Shuffle, keeping BRAND_GAP other brands between two looks from the same one.
+    `before` is the brands of the cards this deck follows. If there are too few
+    brands to manage that, the one shown longest ago goes next.
+    """
+    waiting: dict[str, list[int]] = {}
+    for i in rng.permutation(rows):
+        waiting.setdefault(index.brand[i], []).append(int(i))
+    shown = list(before)
+    ordered: list[int] = []
+    while waiting:
+        def since(brand: str) -> int:
+            return shown[::-1].index(brand) if brand in shown else len(shown) + BRAND_GAP
+        # Of the brands far enough back, the one with most left to place, so
+        # they don't pile up at the end
+        brand = max(waiting, key=lambda b: (min(since(b), BRAND_GAP), len(waiting[b])))
+        ordered.append(waiting[brand].pop())
+        shown.append(brand)
+        if not waiting[brand]:
+            del waiting[brand]
+    return ordered
+
+
+def pick_deck(
+    index: CatalogIndex,
+    mask: np.ndarray,
+    taste: tastes.Taste,
+    total_swipes: int,
+    n: int,
+    rng: np.random.Generator,
+    before: list[str] | None = None,
+) -> list[uuid.UUID]:
+    """`before` is the brands of the cards this deck will follow, oldest first."""
+    cap = max(1, round(n * BRAND_SHARE))
+    rows = np.flatnonzero(mask)
+    if not len(rows):
+        return []
+
+    n_match = 0 if taste.is_blank else round(n * (1 - explore_share(total_swipes)))
+    chosen: list[int] = []
+    if n_match:
+        scores = tastes.score(index, rows, taste)
+        # Gumbel noise samples by score: strong matches usually, not the same ones always
+        noisy = scores + 0.3 * rng.gumbel(size=len(rows))
+        # Limit each brand here too, or a favourite could fill the whole shortlist
+        best, per_brand = [], Counter()
+        for i in np.argsort(-scores):
+            brand = index.brand[rows[i]]
+            if per_brand[brand] < cap * SHORTLIST:
+                per_brand[brand] += 1
+                best.append(i)
+                if len(best) == n_match * SHORTLIST:
+                    break
+        chosen = list(tastes.diversify(index, rows[best], noisy[best], n_match, brand_cap=cap))
+
+    # Explore by going round the aesthetics in random order, one look from each
+    left = rng.permutation(np.setdiff1d(rows, chosen))
+    groups: dict[str, list[int]] = {}
+    for i in left:
+        groups.setdefault(index.aesthetic[i], []).append(i)
+    order = [groups[a] for a in rng.permutation(sorted(groups))]
+    used = Counter(index.brand[i] for i in chosen)
+    over_cap: list[int] = []
+    while len(chosen) < n and any(order):
+        for group in order:
+            while group and len(chosen) < n:
+                i = group.pop()
+                if used[index.brand[i]] < cap:
+                    used[index.brand[i]] += 1
+                    chosen.append(i)
+                    break
+                over_cap.append(i)
+    chosen += over_cap[: n - len(chosen)]   # few brands left: better than a short deck
+
+    return [index.ids[i] for i in space_brands(index, chosen, before or [], rng)]
+
+
+async def in_order(db: AsyncSession, query, model, ids: list[uuid.UUID]) -> list:
+    """Fetch rows by ID, keeping the order of `ids`."""
+    if not ids:
+        return []
+    found = {row.id: row for row in (await db.execute(query.where(model.id.in_(ids)))).scalars().all()}
+    return [found[i] for i in ids if i in found]
 
 
 class DeckCurator:
     def __init__(self, db: AsyncSession):
         self.db = db
-        self.engine = PreferenceEngine()
 
     async def _get_seen_outfit_ids(self, session_id: uuid.UUID) -> set[uuid.UUID]:
         result = await self.db.execute(
@@ -61,149 +144,147 @@ class DeckCurator:
         )
         return result.scalar_one_or_none()
 
-    async def get_deck(self, session_id: uuid.UUID, n: int = DECK_SIZE) -> list[Outfit]:
-        session = await self._get_session(session_id)
-        seen_ids = await self._get_seen_outfit_ids(session_id)
-
-        total_swipes = session.total_swipes if session else 0
-
-        if total_swipes < COLD_START_THRESHOLD:
-            return await self._cold_start_deck(seen_ids, n)
-        return await self._scored_deck(session, seen_ids, n)
-
-    async def _cold_start_deck(self, seen_ids: set[uuid.UUID], n: int) -> list[Outfit]:
-        """
-        Pick 1-2 outfits per aesthetic, sorted by image_quality_score.
-        Maximally diverse to extract preference signal as fast as possible.
-        """
-        per_aesthetic = max(1, n // len(AESTHETICS))
-        selected: list[Outfit] = []
-
-        for aesthetic in AESTHETICS:
-            if len(selected) >= n:
-                break
-            result = await self.db.execute(
-                select(Outfit)
-                .options(selectinload(Outfit.items))
-                .where(
-                    Outfit.available == True,
-                    Outfit.id.notin_(seen_ids) if seen_ids else True,
-                    func.jsonb_extract_path_text(Outfit.tags, "aesthetic_primary") == aesthetic,
-                )
-                .order_by(
-                    func.cast(
-                        func.jsonb_extract_path_text(Outfit.tags, "image_quality_score"),
-                        SAFloat,
-                    ).desc()
-                )
-                .limit(per_aesthetic)
-            )
-            selected.extend(result.scalars().all())
-
-        # Fallback: if aesthetic filtering didn't fill the deck, grab top-quality remaining outfits
-        if len(selected) < n:
-            selected_ids = {o.id for o in selected} | seen_ids
-            result = await self.db.execute(
-                select(Outfit)
-                .options(selectinload(Outfit.items))
-                .where(
-                    Outfit.available == True,
-                    Outfit.id.notin_(selected_ids) if selected_ids else True,
-                )
-                .order_by(
-                    func.cast(
-                        func.jsonb_extract_path_text(Outfit.tags, "image_quality_score"),
-                        SAFloat,
-                    ).desc()
-                )
-                .limit(n - len(selected))
-            )
-            selected.extend(result.scalars().all())
-
-        random.shuffle(selected)
-        return selected[:n]
-
-    async def _scored_deck(
-        self, session: Session, seen_ids: set[uuid.UUID], n: int
+    async def get_deck(
+        self, session_id: uuid.UUID, n: int = DECK_SIZE, queued: list[uuid.UUID] | None = None
     ) -> list[Outfit]:
+        """`queued` is the cards the client already holds, in order; this deck goes after them."""
+        queued = queued or []
+        session = await self._get_session(session_id)
+        seen = await self._get_seen_outfit_ids(session_id)
+        taste = await tastes.load_taste(self.db, session)
+        index = await outfit_index(self.db)
+        brand_of = dict(zip(index.ids, index.brand))
+        before = [brand_of[i] for i in queued if i in brand_of]
+        seen |= set(queued)
+
+        mask = index.serves(taste.shop_for) & np.array([i not in seen for i in index.ids], dtype=bool)
+        ids = pick_deck(
+            index, mask, taste, session.total_swipes if session else 0, n, np.random.default_rng(), before
+        )
+        return await in_order(self.db, select(Outfit).options(selectinload(Outfit.items)), Outfit, ids)
+
+    async def browse(
+        self, session_id: uuid.UUID, page: int, page_size: int, sort: str = "featured", **filters
+    ) -> tuple[list[Listing], int]:
         """
-        80% scored (preference match) + 20% exploration (outside top-3 aesthetics).
+        The general shop: same for everyone in a section, whatever they've swiped.
+        Returns one page and the total that matched.
         """
-        vector = session.preference_vector or {}
-        exploit_n = math.ceil(n * (1 - EXPLORATION_FRACTION))
-        explore_n = n - exploit_n
+        session = await self._get_session(session_id)
+        shop_for = session.shop_for if session else None
+        index = await listing_index(self.db)
+        mask = index.serves(shop_for) & filter_mask(index, **filters)
+        if sort == "featured":   # new arrivals, spread across brands and garments
+            ids = tastes.rank(index, mask, tastes.Taste(shop_for=shop_for), page, page_size)
+        else:
+            rows = np.flatnonzero(mask)
+            key = {"newest": -index.recency, "price_low": index.price, "price_high": -index.price}[sort]
+            rows = rows[np.argsort(key[rows], kind="stable")]
+            ids = [index.ids[i] for i in rows[(page - 1) * page_size : page * page_size]]
+        return await in_order(self.db, select(Listing), Listing, ids), int(mask.sum())
 
-        # Top-3 aesthetic preferences for exploitation
-        top_aesthetics = sorted(
-            vector.get("aesthetic", {}).items(), key=lambda x: -x[1]
-        )[:3]
-        top_aesthetic_names = [a for a, _ in top_aesthetics if _ > 0]
+    async def for_you(
+        self, session_id: uuid.UUID, page: int, page_size: int, **filters
+    ) -> list[Listing]:
+        """
+        Only the closest matches to what this person has liked and saved. Empty
+        until they have liked something: there is no generic fallback.
+        """
+        taste = await tastes.load_taste(self.db, await self._get_session(session_id))
+        if not len(taste.liked):
+            return []
+        index = await listing_index(self.db)
+        passed = await self._passed_listing_ids(session_id)
+        mask = (
+            index.serves(taste.shop_for)
+            & filter_mask(index, **filters)
+            & np.array([i not in passed for i in index.ids], dtype=bool)
+        )
+        rows = np.flatnonzero(mask)
+        best = rows[np.argsort(-tastes.score(index, rows, taste))[:FOR_YOU_SIZE]]
+        closest = np.zeros(len(index), dtype=bool)
+        closest[best] = True
+        ids = tastes.rank(index, closest, taste, page, page_size)
+        return await in_order(self.db, select(Listing), Listing, ids)
 
-        # Exploration aesthetics: NOT in user's top-3
-        explore_aesthetics = [a for a in AESTHETICS if a not in top_aesthetic_names]
-
-        # Fetch candidate outfits (broader pool for scoring)
-        candidate_result = await self.db.execute(
+    async def because_you_liked(self, session_id: uuid.UUID) -> list[tuple[Outfit, list[Listing]]]:
+        """The latest liked looks, each with the items that look most like it."""
+        session = await self._get_session(session_id)
+        liked = (await self.db.execute(
             select(Outfit)
             .options(selectinload(Outfit.items))
+            .join(Swipe, Swipe.outfit_id == Outfit.id)
             .where(
-                Outfit.available == True,
-                Outfit.id.notin_(seen_ids) if seen_ids else True,
+                Swipe.session_id == session_id,
+                Swipe.direction == "right",
+                Outfit.clip_embedding.is_not(None),
             )
-            .order_by(Outfit.created_at.desc())
-            .limit(200)
-        )
-        candidates = candidate_result.scalars().all()
+            .order_by(Swipe.timestamp.desc())
+            .limit(40)
+        )).scalars().all()
+        index = await listing_index(self.db)
+        shop_for = session.shop_for if session else None
+        mask = index.serves(shop_for)
+        passed = await self._passed_listing_ids(session_id)
 
-        # Score all candidates
-        scored = []
-        for outfit in candidates:
-            s = self.engine.score_outfit(outfit.tags, vector)
-            s += _recency_bonus(outfit.created_at)
-            s += _quality_bonus(outfit.tags)
-            s += _trending_bonus(outfit.trending_score)
-            scored.append((s, outfit))
+        picks: list[tuple[Outfit, list[uuid.UUID]]] = []
+        used: set[uuid.UUID] = set(passed)
+        styles: set[str | None] = set()
+        for outfit in liked:
+            style = (outfit.tags or {}).get("aesthetic_primary")
+            if style in styles or (shop_for in ("men", "women") and outfit.gender != shop_for):
+                continue   # one row per style, from the section being shopped
+            styles.add(style)
+            used |= {item.listing_id for item in outfit.items}
+            rows = np.flatnonzero(mask & np.array([i not in used for i in index.ids], dtype=bool))
+            vector = index.centered(np.array([outfit.clip_embedding], dtype=np.float32))[0]
+            near = tastes.diversify(index, rows, 4 * index.vectors[rows] @ vector, ROW_SIZE)
+            ids = [index.ids[i] for i in near]
+            used |= set(ids)
+            picks.append((outfit, ids))
+            if len(picks) == ROWS:
+                break
+        return [(o, await in_order(self.db, select(Listing), Listing, ids)) for o, ids in picks]
 
-        scored.sort(key=lambda x: -x[0])
-
-        # Exploitation: top-scored
-        exploit = [o for _, o in scored[:exploit_n]]
-
-        # Exploration: from non-top aesthetics
-        explore_pool = [
-            o for _, o in scored
-            if o.tags.get("aesthetic_primary") in explore_aesthetics
-        ]
-        random.shuffle(explore_pool)
-        explore = explore_pool[:explore_n]
-
-        deck = exploit + explore
-        random.shuffle(deck)
-        return deck[:n]
-
-    async def get_personalized_feed(
-        self,
-        session_id: uuid.UUID,
-        page: int = 1,
-        page_size: int = 40,
-    ) -> list[Listing]:
-        """Scored paginated listing feed."""
-        session = await self._get_session(session_id)
-        vector = session.preference_vector if session else {}
-
+    async def _passed_listing_ids(self, session_id: uuid.UUID) -> set[uuid.UUID]:
         result = await self.db.execute(
-            select(Listing)
-            .where(Listing.available == True)
-            .order_by(Listing.scraped_at.desc())
-            .limit(page_size * 5)  # fetch wider pool for scoring
+            select(OutfitItem.listing_id)
+            .join(Swipe, Swipe.outfit_id == OutfitItem.outfit_id)
+            .where(Swipe.session_id == session_id, Swipe.direction == "left")
         )
-        listings = result.scalars().all()
+        return {row[0] for row in result.fetchall()}
 
-        scored = [
-            (self.engine.score_listing(l.tags, vector), l)
-            for l in listings
-        ]
-        scored.sort(key=lambda x: -x[0])
 
-        start = (page - 1) * page_size
-        return [l for _, l in scored[start : start + page_size]]
+def filter_mask(
+    index: CatalogIndex,
+    aesthetic: list[str] | None = None,
+    type: str | None = None,
+    color: str | None = None,
+    brand_tier: str | None = None,
+    brand: str | None = None,
+    price_min: float | None = None,
+    price_max: float | None = None,
+    condition: str | None = None,
+) -> np.ndarray:
+    mask = np.ones(len(index), dtype=bool)
+
+    def where(test) -> np.ndarray:
+        return np.array([test(i) for i in range(len(index))], dtype=bool)
+
+    if type:
+        mask &= index.type == type
+    if condition:
+        mask &= index.condition == condition
+    if price_min is not None:
+        mask &= index.price >= price_min
+    if price_max is not None:
+        mask &= index.price <= price_max
+    if brand:
+        mask &= where(lambda i: brand.lower() in index.brand[i].lower())
+    if color:
+        mask &= where(lambda i: index.tags[i].get("color_primary") == color)
+    if brand_tier:
+        mask &= where(lambda i: index.tags[i].get("brand_tier") == brand_tier)
+    for a in aesthetic or []:
+        mask &= where(lambda i: a in (index.tags[i].get("aesthetic") or []))
+    return mask

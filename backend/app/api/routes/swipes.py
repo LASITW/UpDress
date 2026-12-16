@@ -11,7 +11,6 @@ from app.models.outfit import Outfit
 from app.models.session import Session
 from app.schemas.swipe import SwipeIn, SwipeOut
 from app.services.preference_engine import PreferenceEngine
-from app.services.deck_curator import DeckCurator
 
 router = APIRouter(prefix="/swipes", tags=["swipes"])
 logger = logging.getLogger(__name__)
@@ -27,7 +26,7 @@ async def record_swipe(
 ):
     """
     Record a swipe event and update the session preference vector.
-    Returns the swipe record + a pre-fetched next card.
+    Returns the swipe record.
 
     Rate limit: 120 swipes/minute per session.
     """
@@ -77,16 +76,4 @@ async def record_swipe(
         payload.direction,
     )
 
-    # Pre-fetch one next card
-    curator = DeckCurator(db)
-    next_cards = await curator.get_deck(session_id, n=1)
-    next_card = next_cards[0] if next_cards else None
-
-    return SwipeOut(
-        id=swipe.id,
-        outfit_id=swipe.outfit_id,
-        direction=swipe.direction,
-        event_type=swipe.event_type,
-        timestamp=swipe.timestamp,
-        next_card=next_card,
-    )
+    return SwipeOut.model_validate(swipe, from_attributes=True)

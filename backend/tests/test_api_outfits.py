@@ -42,7 +42,7 @@ class TestGetSimilarOutfits:
         outfit_id = uuid.uuid4()
         embedding = [0.1] * 512
 
-        r_source = MagicMock(); r_source.one_or_none.return_value = (embedding,)
+        r_source = MagicMock(); r_source.one_or_none.return_value = (embedding, "men")
         similar_outfits = [make_outfit() for _ in range(3)]
         r_similar = MagicMock(); r_similar.scalars.return_value.all.return_value = similar_outfits
         mock_db.execute.side_effect = [r_source, r_similar]

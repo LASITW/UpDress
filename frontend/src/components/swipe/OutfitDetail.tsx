@@ -2,7 +2,9 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import type { Outfit, Listing } from "../../types";
-import { getSimilarOutfits, getListing, addBookmark } from "../../lib/api";
+import { getSimilarOutfits, getListing } from "../../lib/api";
+import { useBookmarks } from "../../hooks/useBookmarks";
+import { SaveButton } from "../ui/SaveButton";
 import { TagBadge } from "../ui/TagBadge";
 
 interface OutfitDetailProps {
@@ -63,11 +65,12 @@ export function OutfitDetail({ outfit, onClose }: OutfitDetailProps) {
     return () => { document.body.style.overflow = ""; };
   }, []);
 
-  const handleBookmark = async () => {
-    if (items[0]) {
-      await addBookmark(items[0].listing_id);
-    }
-  };
+  const { isSaved, toggleSaved } = useBookmarks();
+  const { data: mainItem } = useQuery<Listing>({
+    queryKey: ["listing", items[0]?.listing_id],
+    queryFn: () => getListing(items[0].listing_id),
+    enabled: items.length > 0,
+  });
 
   return (
     <AnimatePresence>
@@ -104,14 +107,9 @@ export function OutfitDetail({ outfit, onClose }: OutfitDetailProps) {
                 alt={tags.aesthetic_primary ?? "outfit"}
                 className="w-full h-full object-cover"
               />
-              <button
-                onClick={handleBookmark}
-                className="absolute top-3 right-3 bg-black/50 backdrop-blur-sm rounded-full p-2"
-              >
-                <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-                </svg>
-              </button>
+              {mainItem && (
+                <SaveButton saved={isSaved(mainItem.id)} onClick={() => toggleSaved(mainItem)} />
+              )}
             </div>
 
             {/* Tags */}

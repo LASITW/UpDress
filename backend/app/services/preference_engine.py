@@ -109,7 +109,7 @@ class PreferenceEngine:
             vector["aesthetic"][aesthetic] = _clip(old + delta)
 
         # --- Color dimension ---
-        primary_color = outfit_tags.get("color_palette", [None])[0]
+        primary_color = (outfit_tags.get("color_palette") or [None])[0]
         if primary_color:
             delta = LEARNING_RATE * signal * 1.0
             vector["color"][primary_color] = _clip(

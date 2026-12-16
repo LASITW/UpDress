@@ -32,7 +32,7 @@ export function SwipeCard({ outfit, isTop, stackIndex }: SwipeCardProps) {
         {/* Outfit Image */}
         <img
           src={outfit.image_url}
-          alt={tags.aesthetic_primary ?? "outfit"}
+          alt={`${tags.brands?.[0] ?? ""} ${tags.item_types?.[0] ?? "outfit"}`.trim()}
           className="w-full h-full object-cover"
           draggable={false}
         />

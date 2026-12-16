@@ -1,206 +1,237 @@
 """
-Unit tests for app.services.deck_curator.DeckCurator
+Behavioural tests for taste scoring, the swipe deck and listing ranking.
 
-Tests cover:
-  - Cold-start deck (< 10 swipes): diversity, result count
-  - Scored deck (>= 10 swipes): exploit/explore split
-  - Bonus calculations: recency, quality, trending
-  - Personalized feed scoring and pagination
-  - Edge cases: no outfits available, empty preference vector
+They use a synthetic catalogue in which each aesthetic is a direction in vector
+space, so "looks similar" and "shares an aesthetic" agree, as they do with CLIP.
 """
 import uuid
-from datetime import datetime, timezone, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
 
+import numpy as np
 import pytest
 
-from app.services.deck_curator import (
-    DeckCurator,
-    _recency_bonus,
-    _quality_bonus,
-    _trending_bonus,
-    COLD_START_THRESHOLD,
-    EXPLORATION_FRACTION,
-)
+from app.services.catalog_index import build_index
+from app.services.deck_curator import BRAND_GAP, explore_share, filter_mask, pick_deck
+from app.services.taste import Taste, rank, score
+
+AESTHETICS = ["streetwear", "workwear", "preppy", "minimalist"]
+BRANDS = ["A", "B", "C", "D", "E"]
+TYPES = ["jacket", "shirt", "jeans"]
 
 
-# ─── Bonus function unit tests ────────────────────────────────────────────────
+def direction(aesthetic: str) -> np.ndarray:
+    v = np.zeros(512, dtype=np.float32)
+    v[AESTHETICS.index(aesthetic)] = 1
+    return v
 
-class TestBonusFunctions:
-    def test_recency_bonus_new_outfit_is_max(self):
-        created_now = datetime.now(timezone.utc)
-        bonus = _recency_bonus(created_now)
-        assert bonus == pytest.approx(0.20, abs=0.01)
-
-    def test_recency_bonus_30_day_old_is_zero(self):
-        old = datetime.now(timezone.utc) - timedelta(days=30)
-        bonus = _recency_bonus(old)
-        assert bonus == pytest.approx(0.0, abs=0.01)
-
-    def test_recency_bonus_15_days_is_half(self):
-        mid = datetime.now(timezone.utc) - timedelta(days=15)
-        bonus = _recency_bonus(mid)
-        assert 0.08 <= bonus <= 0.12
-
-    def test_quality_bonus_perfect_image(self):
-        tags = {"image_quality_score": 1.0}
-        assert _quality_bonus(tags) == pytest.approx(0.10)
-
-    def test_quality_bonus_zero_quality(self):
-        tags = {"image_quality_score": 0.0}
-        assert _quality_bonus(tags) == pytest.approx(0.0)
-
-    def test_quality_bonus_missing_key(self):
-        assert _quality_bonus({}) == pytest.approx(0.0)
-
-    def test_trending_bonus_capped_at_0_20(self):
-        assert _trending_bonus(5.0) == pytest.approx(0.20)
-        assert _trending_bonus(1.0) == pytest.approx(0.20)
-
-    def test_trending_bonus_zero_score(self):
-        assert _trending_bonus(0.0) == pytest.approx(0.0)
-
-    def test_trending_bonus_partial(self):
-        assert _trending_bonus(0.5) == pytest.approx(0.10)
-
-
-# ─── DeckCurator helper tests (mocked DB) ────────────────────────────────────
 
 @pytest.fixture
-def curator(mock_db):
-    return DeckCurator(mock_db)
+def index():
+    rng = np.random.default_rng(1)
+    rows = []
+    for n in range(400):
+        aesthetic = AESTHETICS[n % 4]
+        vector = direction(aesthetic) + rng.normal(0, 0.02, 512) + 0.5
+        rows.append({
+            "id": uuid.UUID(int=n), "gender": ["men", "women", "unisex"][n % 3],
+            "brand": BRANDS[n % 5], "type": TYPES[(n // 4) % 3], "aesthetic": aesthetic,
+            "vector": vector / np.linalg.norm(vector), "price": float(n), "date": None, "condition": "new",
+            "tags": {"aesthetic": [aesthetic], "aesthetic_blend": {aesthetic: 0.9}, "color_primary": "navy"},
+        })
+    return build_index(rows)
 
 
-class TestGetSeenOutfitIds:
-    async def test_returns_empty_set_when_no_swipes(self, curator, mock_db, test_session_id):
-        mock_result = MagicMock()
-        mock_result.fetchall.return_value = []
-        mock_db.execute.return_value = mock_result
-
-        seen = await curator._get_seen_outfit_ids(test_session_id)
-        assert seen == set()
-
-    async def test_returns_set_of_outfit_ids(self, curator, mock_db, test_session_id):
-        ids = [uuid.uuid4(), uuid.uuid4()]
-        mock_result = MagicMock()
-        mock_result.fetchall.return_value = [(i,) for i in ids]
-        mock_db.execute.return_value = mock_result
-
-        seen = await curator._get_seen_outfit_ids(test_session_id)
-        assert seen == set(ids)
+def vectors_like(aesthetic: str, n: int) -> np.ndarray:
+    v = direction(aesthetic) + 0.5
+    return np.tile(v / np.linalg.norm(v), (n, 1)).astype(np.float32)
 
 
-class TestGetSession:
-    async def test_returns_session_when_found(self, curator, mock_db, test_session_id, make_session_fixture):
-        session = make_session_fixture()
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = session
-        mock_db.execute.return_value = mock_result
-
-        result = await curator._get_session(test_session_id)
-        assert result is session
-
-    async def test_returns_none_when_not_found(self, curator, mock_db, test_session_id):
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = None
-        mock_db.execute.return_value = mock_result
-
-        result = await curator._get_session(test_session_id)
-        assert result is None
+def liking(aesthetic: str, n: int = 5, **kwargs) -> Taste:
+    return Taste(liked=vectors_like(aesthetic, n), liked_weights=np.ones(n), **kwargs)
 
 
-# ─── get_deck routing (cold-start vs scored) ──────────────────────────────────
-
-class TestGetDeckRouting:
-    async def test_cold_start_used_below_threshold(self, curator, mock_db, test_session_id):
-        from tests.conftest import make_session, make_outfit
-
-        session = make_session(total_swipes=5)
-
-        # First execute call → session lookup; second → seen ids; subsequent → outfits per aesthetic
-        execute_results = []
-
-        # session lookup
-        r1 = MagicMock(); r1.scalar_one_or_none.return_value = session
-        # seen ids lookup
-        r2 = MagicMock(); r2.fetchall.return_value = []
-
-        outfits = [make_outfit() for _ in range(3)]
-        r_outfits = MagicMock(); r_outfits.scalars.return_value.all.return_value = outfits
-
-        mock_db.execute.side_effect = [r1, r2] + [r_outfits] * 20  # one per aesthetic
-
-        result = await curator.get_deck(test_session_id)
-        assert isinstance(result, list)
-
-    async def test_scored_deck_used_at_threshold(self, curator, mock_db, test_session_id):
-        from tests.conftest import make_session, make_outfit
-
-        session = make_session(
-            total_swipes=COLD_START_THRESHOLD,
-            preference_vector={
-                "aesthetic": {"streetwear": 0.8},
-                "color": {}, "fit": {}, "type": {}, "brand_tier": {},
-            },
-        )
-        r1 = MagicMock(); r1.scalar_one_or_none.return_value = session
-        r2 = MagicMock(); r2.fetchall.return_value = []
-        outfits = [make_outfit() for _ in range(10)]
-        r3 = MagicMock(); r3.scalars.return_value.all.return_value = outfits
-
-        mock_db.execute.side_effect = [r1, r2, r3]
-
-        result = await curator.get_deck(test_session_id)
-        assert isinstance(result, list)
+def share(index, ids, aesthetic) -> float:
+    by_id = dict(zip(index.ids, index.aesthetic))
+    return sum(by_id[i] == aesthetic for i in ids) / len(ids)
 
 
-# ─── Personalized feed pagination ────────────────────────────────────────────
-
-class TestGetPersonalizedFeed:
-    async def test_returns_listings_for_page_1(self, curator, mock_db, test_session_id):
-        from tests.conftest import make_session, make_listing
-
-        session = make_session(preference_vector={"aesthetic": {"streetwear": 0.7}})
-        r_session = MagicMock(); r_session.scalar_one_or_none.return_value = session
-        listings = [make_listing() for _ in range(5)]
-        r_listings = MagicMock(); r_listings.scalars.return_value.all.return_value = listings
-
-        mock_db.execute.side_effect = [r_session, r_listings]
-
-        result = await curator.get_personalized_feed(test_session_id, page=1, page_size=40)
-        assert len(result) <= 5
-
-    async def test_empty_listings_returns_empty_list(self, curator, mock_db, test_session_id):
-        from tests.conftest import make_session
-
-        session = make_session()
-        r_session = MagicMock(); r_session.scalar_one_or_none.return_value = session
-        r_listings = MagicMock(); r_listings.scalars.return_value.all.return_value = []
-
-        mock_db.execute.side_effect = [r_session, r_listings]
-
-        result = await curator.get_personalized_feed(test_session_id, page=1, page_size=40)
-        assert result == []
-
-    async def test_page_2_offsets_correctly(self, curator, mock_db, test_session_id):
-        from tests.conftest import make_session, make_listing
-
-        session = make_session()
-        r_session = MagicMock(); r_session.scalar_one_or_none.return_value = session
-        # Provide 5 items in the pool
-        listings = [make_listing() for _ in range(5)]
-        r_listings = MagicMock(); r_listings.scalars.return_value.all.return_value = listings
-
-        mock_db.execute.side_effect = [r_session, r_listings]
-
-        result = await curator.get_personalized_feed(test_session_id, page=2, page_size=3)
-        # pool has 5 items; page 2 of size 3 = items [3..5] → up to 2
-        assert len(result) <= 2
+def everything(index):
+    return np.ones(len(index), dtype=bool)
 
 
-# ─── Conftest bridge fixture ──────────────────────────────────────────────────
+# ─── Ranking ──────────────────────────────────────────────────────────────────
+
+def test_likes_bring_up_similar_items(index):
+    ids = rank(index, everything(index), liking("workwear"), 1, 40)
+    assert share(index, ids, "workwear") >= 0.9
+
+
+def test_passes_push_similar_items_down(index):
+    taste = Taste(passed=vectors_like("preppy", 5), passed_weights=np.ones(5))
+    assert share(index, rank(index, everything(index), taste, 1, 40), "preppy") == 0
+
+
+def test_two_tastes_both_show_up(index):
+    taste = Taste(
+        liked=np.vstack([vectors_like("workwear", 4), vectors_like("preppy", 4)]),
+        liked_weights=np.ones(8),
+    )
+    ids = rank(index, everything(index), taste, 1, 40)
+    assert share(index, ids, "workwear") >= 0.25
+    assert share(index, ids, "preppy") >= 0.25
+
+
+def test_vibes_lead_before_any_swipes(index):
+    ids = rank(index, everything(index), Taste(vibes=["streetwear"]), 1, 40)
+    assert share(index, ids, "streetwear") >= 0.9
+
+
+def test_swipes_outgrow_vibes(index):
+    taste = liking("workwear", n=40, vibes=["streetwear"])
+    ids = rank(index, everything(index), taste, 1, 40)
+    assert share(index, ids, "workwear") > share(index, ids, "streetwear")
+
+
+def test_pages_do_not_overlap_and_cover_everything(index):
+    pages = [rank(index, everything(index), liking("workwear"), p, 40) for p in range(1, 11)]
+    flat = [i for page in pages for i in page]
+    assert len(flat) == len(set(flat)) == 400
+    assert rank(index, everything(index), Taste(), 11, 40) == []
+
+
+def test_brands_are_spread_out(index):
+    ids = rank(index, everything(index), Taste(), 1, 20)
+    by_id = dict(zip(index.ids, index.brand))
+    assert len({by_id[i] for i in ids[:5]}) >= 4
+
+
+def test_no_candidates(index):
+    nothing = np.zeros(len(index), dtype=bool)
+    assert rank(index, nothing, liking("workwear"), 1, 40) == []
+    assert len(score(index, np.array([], dtype=int), Taste())) == 0
+
+
+def test_empty_catalogue():
+    assert len(build_index([])) == 0
+
+
+# ─── Men's and women's ────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("shop_for,hidden", [("men", "women"), ("women", "men")])
+def test_sections_exclude_each_other(index, shop_for, hidden):
+    shown = set(index.gender[index.serves(shop_for)])
+    assert shown == {shop_for, "unisex"}
+    assert hidden not in shown
+
+
+def test_unisex_items_styled_for_the_other_section_sink(index):
+    for i in np.flatnonzero(index.gender == "unisex"):
+        index.tags[i]["styled_for"] = "men" if i % 2 else "women"
+    by_id = dict(zip(index.ids, index.tags))
+    ids = rank(index, index.serves("women"), Taste(shop_for="women"), 1, 40)
+    assert "men" not in {by_id[i].get("styled_for") for i in ids}
+
+
+@pytest.mark.parametrize("shop_for", ["all", None])
+def test_all_shows_everything(index, shop_for):
+    assert index.serves(shop_for).all()
+
+
+# ─── Swipe deck ───────────────────────────────────────────────────────────────
+
+def deck(index, taste, total_swipes, n=20):
+    return pick_deck(index, everything(index), taste, total_swipes, n, np.random.default_rng(0))
+
+
+def test_first_deck_samples_every_aesthetic_evenly(index):
+    ids = deck(index, Taste(), 0)
+    assert len(ids) == len(set(ids)) == 20
+    for aesthetic in AESTHETICS:
+        assert share(index, ids, aesthetic) == pytest.approx(0.25)
+
+
+def test_deck_follows_taste_but_keeps_exploring(index):
+    ids = deck(index, liking("workwear"), total_swipes=40)
+    assert share(index, ids, "workwear") >= 0.7
+    assert share(index, ids, "workwear") < 1
+
+
+def test_exploration_shrinks_then_holds():
+    assert explore_share(0) == pytest.approx(0.5)
+    assert explore_share(20) < explore_share(0)
+    assert explore_share(40) == explore_share(500) == pytest.approx(0.2)
+
+
+def test_deck_shorter_than_asked_when_catalogue_runs_out(index):
+    mask = np.zeros(len(index), dtype=bool)
+    mask[:3] = True
+    assert len(pick_deck(index, mask, liking("workwear"), 10, 20, np.random.default_rng(0))) == 3
+
+
+# ─── Browse filters ───────────────────────────────────────────────────────────
+
+def test_filters_combine(index):
+    mask = filter_mask(index, aesthetic=["preppy"], type="jacket", price_min=50, price_max=200)
+    assert mask.any()
+    assert set(index.aesthetic[mask]) == {"preppy"}
+    assert set(index.type[mask]) == {"jacket"}
+    assert index.price[mask].min() >= 50 and index.price[mask].max() <= 200
+
+
+def test_brand_filter_ignores_case(index):
+    assert set(index.brand[filter_mask(index, brand="a")]) == {"A"}
+
+
+# ── Brand variety while swiping ───────────────────────────────────────────
+
+def brands_of(index, ids):
+    by_id = dict(zip(index.ids, index.brand))
+    return [by_id[i] for i in ids]
+
+
+def closest_repeat(brands):
+    """Cards between the two nearest looks from the same brand."""
+    return min(
+        (j - i - 1 for i in range(len(brands)) for j in range(i + 1, len(brands)) if brands[i] == brands[j]),
+        default=len(brands),
+    )
+
 
 @pytest.fixture
-def make_session_fixture():
-    from tests.conftest import make_session
-    return make_session
+def one_favourite(index):
+    """Every look matching the taste is brand A; the rest is spread over other brands."""
+    index.brand[:] = ["A" if a == "workwear" else f"B{n % 6}" for n, a in enumerate(index.aesthetic)]
+    return index
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_a_favourite_brand_never_comes_in_a_row(one_favourite, seed):
+    ids = pick_deck(
+        one_favourite, everything(one_favourite), liking("workwear"), 60, 20, np.random.default_rng(seed)
+    )
+    brands = brands_of(one_favourite, ids)
+    assert len(ids) == 20
+    assert 1 <= brands.count("A") <= 4
+    assert closest_repeat(brands) >= BRAND_GAP
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_spacing_carries_over_from_queued_cards(one_favourite, seed):
+    before = ["B1", "B2", "A"]
+    ids = pick_deck(
+        one_favourite, everything(one_favourite), liking("workwear"), 60, 20, np.random.default_rng(seed), before
+    )
+    assert closest_repeat(before + brands_of(one_favourite, ids)) >= BRAND_GAP
+
+
+def test_deck_is_still_full_when_one_brand_is_left(index):
+    index.brand[:] = "A"
+    ids = deck(index, liking("workwear"), 60)
+    assert len(ids) == len(set(ids)) == 20
+
+
+def test_two_brands_alternate(index):
+    index.brand[:] = ["A" if n % 2 else "B" for n in range(len(index))]
+    ids = pick_deck(index, everything(index), Taste(), 0, 8, np.random.default_rng(0))
+    brands = brands_of(index, ids)
+    assert sorted(brands) != [brands[0]] * 8
+    assert sum(a == b for a, b in zip(brands, brands[1:])) <= abs(brands.count("A") - brands.count("B"))

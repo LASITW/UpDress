@@ -4,8 +4,6 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from app.schemas.outfit import OutfitOut
-
 
 SwipeDirection = Literal["right", "left"]
 SwipeEventType = Literal["swipe", "save", "tap", "buy", "share", "swipe_after_detail"]
@@ -23,6 +21,5 @@ class SwipeOut(BaseModel):
     direction: str
     event_type: str
     timestamp: datetime
-    next_card: OutfitOut | None = None
 
     model_config = {"from_attributes": True}

@@ -19,6 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.main import app
 from app.core.dependencies import get_db, get_session_id
+from app.services import deck_curator
+from app.services.catalog_index import build_index
+from app.services.taste import Taste
 
 
 # ---------------------------------------------------------------------------
@@ -140,6 +143,46 @@ def mock_db() -> AsyncMock:
     db.refresh = AsyncMock()
     db.add = MagicMock()
     return db
+
+
+class FakeCatalog:
+    """Stands in for the in-memory index; tests fill in outfits and listings."""
+    def __init__(self):
+        self.outfits: list = []
+        self.listings: list = []
+        self.taste = Taste()
+
+
+@pytest.fixture(autouse=True)
+def catalog(monkeypatch) -> FakeCatalog:
+    fake = FakeCatalog()
+
+    def index(items):
+        return build_index([{
+            "id": i.id, "tags": i.tags, "gender": "unisex", "brand": i.brand if isinstance(getattr(i, "brand", None), str) else (i.tags.get("brands") or ["X"])[0],
+            "type": i.tags.get("type"), "aesthetic": i.tags.get("aesthetic_primary"),
+            "vector": None, "price": getattr(i, "price", None), "date": None,
+            "condition": getattr(i, "condition", None),
+        } for i in items])
+
+    async def outfit_index(db):
+        return index(fake.outfits)
+
+    async def listing_index(db):
+        return index(fake.listings)
+
+    async def load_taste(db, session):
+        return fake.taste
+
+    async def in_order(db, query, model, ids):
+        found = {i.id: i for i in fake.outfits + fake.listings}
+        return [found[i] for i in ids]
+
+    monkeypatch.setattr(deck_curator, "outfit_index", outfit_index)
+    monkeypatch.setattr(deck_curator, "listing_index", listing_index)
+    monkeypatch.setattr(deck_curator, "in_order", in_order)
+    monkeypatch.setattr(deck_curator.tastes, "load_taste", load_taste)
+    return fake
 
 
 @pytest.fixture

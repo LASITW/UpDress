@@ -28,6 +28,7 @@ class Listing(Base):
     images: Mapped[list] = mapped_column(ARRAY(Text), default=list)
     seller_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     tags: Mapped[dict] = mapped_column(JSONB, default=dict)
+    gender: Mapped[str | None] = mapped_column(String(10), nullable=True)  # men | women | unisex
     clip_embedding: Mapped[list | None] = mapped_column(Vector(512), nullable=True)
     available: Mapped[bool] = mapped_column(Boolean, default=True)
     listed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

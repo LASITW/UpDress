@@ -291,3 +291,10 @@ class TestScoreListing:
     def test_empty_listing_tags_returns_near_zero(self, populated_vector):
         score = engine.score_listing({}, populated_vector)
         assert score == pytest.approx(0.0, abs=0.01)
+
+
+def test_update_accepts_an_outfit_with_no_known_color():
+    tags = {"aesthetic_blend": {"workwear": 0.9}, "color_palette": [], "fits": [], "item_types": []}
+    vector = PreferenceEngine().update({}, tags, "swipe", "right")
+    assert vector["aesthetic"]["workwear"] > 0
+    assert vector["color"] == {}

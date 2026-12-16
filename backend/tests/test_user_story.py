@@ -15,7 +15,10 @@ DB), and asserts that the seeded items appear in the response.
 import uuid
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
+
+from app.services.taste import Taste
 
 from tests.conftest import make_listing, make_outfit, make_session
 
@@ -87,17 +90,11 @@ LISTING_CARHARTT = _make_seeded_listing(LISTING_CARHARTT_ID, "Carhartt",      95
 ALL_OUTFITS  = [OUTFIT_STREETWEAR, OUTFIT_MINIMALIST, OUTFIT_VINTAGE]
 ALL_LISTINGS = [LISTING_NIKE, LISTING_ACNE, LISTING_STUSSY, LISTING_CARHARTT]
 
-# Must mirror AESTHETICS order in deck_curator.py exactly
-_AESTHETICS = [
-    "streetwear", "minimalist", "preppy", "old-money", "gorpcore",
-    "techwear", "y2k", "vintage", "workwear", "cottagecore",
-    "dark-academia", "avant-garde", "sport", "luxury-casual",
-]
-_AESTHETIC_OUTFITS = {
-    "streetwear": [OUTFIT_STREETWEAR],
-    "minimalist": [OUTFIT_MINIMALIST],
-    "vintage":    [OUTFIT_VINTAGE],
-}
+
+@pytest.fixture(autouse=True)
+def seeded(catalog):
+    catalog.outfits = ALL_OUTFITS
+    catalog.listings = ALL_LISTINGS
 
 
 # ---------------------------------------------------------------------------
@@ -118,31 +115,9 @@ def _fetchall(rows):
     return r
 
 
-def _scalars(items):
-    """Mocks a result whose .scalars().all() returns a list."""
-    r = MagicMock()
-    r.scalars.return_value.all.return_value = list(items)
-    return r
-
-
 def _deck_side_effects(session):
-    """
-    Build the complete DB execute() side-effect chain for a cold-start
-    GET /deck call.  Call order mirrors DeckCurator.get_deck:
-
-      1. _get_session(session_id)           → scalar_one_or_none
-      2. _get_seen_outfit_ids(session_id)   → fetchall
-      3–16. per-aesthetic query × 14        → scalars().all()
-      17. fallback query                     → scalars().all()
-    """
-    effects = [
-        _scalar(session),  # _get_session
-        _fetchall([]),     # _get_seen_outfit_ids — fresh user, no swipes yet
-    ]
-    for aesthetic in _AESTHETICS:
-        effects.append(_scalars(_AESTHETIC_OUTFITS.get(aesthetic, [])))
-    effects.append(_scalars([]))  # fallback: catch outfits not matched by aesthetic
-    return effects
+    """A fresh user: their session, then no swipes seen yet."""
+    return [_scalar(session), _fetchall([])]
 
 
 # ---------------------------------------------------------------------------
@@ -194,13 +169,15 @@ class TestAct1SwipeDiscover:
 class TestAct2Browse:
     """User navigates to the Browse catalog screen."""
 
+    @pytest.fixture(autouse=True)
+    def has_session(self, mock_db):
+        mock_db.execute.return_value = _scalar(make_session())
+
     async def test_catalog_returns_all_seeded_listings(self, client, mock_db):
         """
         All four seeded listings appear in the catalog with correct
         brand, price, and condition values.
         """
-        mock_db.execute.return_value = _scalars(ALL_LISTINGS)
-
         response = await client.get("/listings")
 
         assert response.status_code == 200
@@ -227,8 +204,6 @@ class TestAct2Browse:
 
     async def test_each_listing_has_required_display_fields(self, client, mock_db):
         """Every listing card must have brand, price, condition, and at least one image."""
-        mock_db.execute.return_value = _scalars(ALL_LISTINGS)
-
         response = await client.get("/listings")
         assert response.status_code == 200
 
@@ -242,11 +217,7 @@ class TestAct2Browse:
     async def test_brand_filter_narrows_to_nike_only(self, client, mock_db):
         """
         When the user filters by brand='Nike', only the Nike listing is returned.
-        The Browse route delegates filtering to the DB query; the mock simulates
-        the DB already having applied the filter.
         """
-        mock_db.execute.return_value = _scalars([LISTING_NIKE])
-
         response = await client.get("/listings", params={"brand": "Nike"})
 
         assert response.status_code == 200
@@ -263,17 +234,31 @@ class TestAct2Browse:
 class TestAct3ForYou:
     """User visits the personalised For You feed."""
 
+    @pytest.fixture(autouse=True)
+    def has_liked_something(self, catalog):
+        catalog.taste = Taste(liked=np.ones((1, 512), dtype=np.float32), liked_weights=np.ones(1))
+
+    async def test_feed_is_empty_before_any_likes(self, client, mock_db, catalog):
+        """For You never falls back to generic items; that is what Browse is for."""
+        catalog.taste = Taste()
+        mock_db.execute.side_effect = [_scalar(make_session())]
+        response = await client.get("/feed")
+        assert response.status_code == 200
+        assert response.json() == []
+
+    async def test_browse_ignores_taste(self, client, mock_db, catalog):
+        mock_db.execute.return_value = _scalar(make_session())
+        before = [l["id"] for l in (await client.get("/listings")).json()]
+        catalog.taste = Taste()
+        assert [l["id"] for l in (await client.get("/listings")).json()] == before
+
     async def test_feed_returns_all_seeded_listings(self, client, mock_db, test_session_id):
         """
         All four seeded listings appear in the feed.
-        The DeckCurator scores them against an empty preference vector
-        (new user) and returns all results.
+        They have liked a look, and the catalogue is smaller than the For You cap.
         """
         session = make_session(session_id=test_session_id, preference_vector={})
-        mock_db.execute.side_effect = [
-            _scalar(session),       # DeckCurator._get_session
-            _scalars(ALL_LISTINGS), # select(Listing).where(available == True)
-        ]
+        mock_db.execute.side_effect = [_scalar(session), _fetchall([])]
 
         response = await client.get("/feed")
 
@@ -290,10 +275,7 @@ class TestAct3ForYou:
     async def test_each_feed_item_has_required_display_fields(self, client, mock_db, test_session_id):
         """Every feed item must have brand, price, and at least one image to render."""
         session = make_session(session_id=test_session_id, preference_vector={})
-        mock_db.execute.side_effect = [
-            _scalar(session),
-            _scalars(ALL_LISTINGS),
-        ]
+        mock_db.execute.side_effect = [_scalar(session), _fetchall([])]
 
         response = await client.get("/feed")
         assert response.status_code == 200

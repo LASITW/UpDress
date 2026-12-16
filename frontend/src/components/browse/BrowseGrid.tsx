@@ -1,11 +1,20 @@
 import type { Listing } from "../../types";
+import { useBookmarks } from "../../hooks/useBookmarks";
+import { vibeLabel } from "../profile/labels";
+import { SaveButton } from "../ui/SaveButton";
 
 interface BrowseGridProps {
   listings: Listing[];
   isLoading: boolean;
 }
 
-function ListingTile({ listing }: { listing: Listing }) {
+interface ListingTileProps {
+  listing: Listing;
+  saved: boolean;
+  onToggleSaved: () => void;
+}
+
+export function ListingTile({ listing, saved, onToggleSaved }: ListingTileProps) {
   const aesthetic = (listing.tags?.aesthetic as string[] | undefined)?.[0];
 
   return (
@@ -15,12 +24,15 @@ function ListingTile({ listing }: { listing: Listing }) {
       rel="noopener noreferrer"
       className="group relative bg-zinc-900 rounded-2xl overflow-hidden hover:ring-1 hover:ring-violet-600 transition-all"
     >
+      <SaveButton saved={saved} onClick={onToggleSaved} />
+
       {/* Image */}
       <div className="aspect-[3/4] overflow-hidden bg-zinc-800">
         {listing.images[0] ? (
           <img
             src={listing.images[0]}
             alt={listing.title}
+            loading="lazy"
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />
         ) : (
@@ -42,7 +54,7 @@ function ListingTile({ listing }: { listing: Listing }) {
           )}
         </div>
         {aesthetic && (
-          <p className="text-xs text-violet-400">{aesthetic}</p>
+          <p className="text-xs text-violet-400">{vibeLabel(aesthetic)}</p>
         )}
       </div>
     </a>
@@ -50,6 +62,8 @@ function ListingTile({ listing }: { listing: Listing }) {
 }
 
 export function BrowseGrid({ listings, isLoading }: BrowseGridProps) {
+  const { isSaved, toggleSaved } = useBookmarks();
+
   if (isLoading) {
     return (
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -72,7 +86,12 @@ export function BrowseGrid({ listings, isLoading }: BrowseGridProps) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
       {listings.map((listing) => (
-        <ListingTile key={listing.id} listing={listing} />
+        <ListingTile
+          key={listing.id}
+          listing={listing}
+          saved={isSaved(listing.id)}
+          onToggleSaved={() => toggleSaved(listing)}
+        />
       ))}
     </div>
   );

@@ -42,7 +42,7 @@ class TestSimilarOutfits:
     async def test_returns_similar_outfits(self, svc, mock_db):
         embedding = [0.1] * 512
         source_result = MagicMock()
-        source_result.one_or_none.return_value = (embedding,)
+        source_result.one_or_none.return_value = (embedding, "men")
 
         outfits = [make_outfit() for _ in range(3)]
         similar_result = MagicMock()
@@ -56,7 +56,7 @@ class TestSimilarOutfits:
     async def test_limit_is_passed_to_query(self, svc, mock_db):
         embedding = [0.1] * 512
         source_result = MagicMock()
-        source_result.one_or_none.return_value = (embedding,)
+        source_result.one_or_none.return_value = (embedding, "men")
 
         outfits = [make_outfit() for _ in range(2)]
         similar_result = MagicMock()
