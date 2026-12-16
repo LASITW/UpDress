@@ -1,4 +1,4 @@
-# Contributing to Clothss
+# Contributing to UpDress
 
 Thank you for your interest in contributing! This document covers how to set up your environment, the branching strategy, coding conventions, and how to submit a pull request.
 
@@ -28,8 +28,8 @@ Be kind, collaborative, and constructive. We welcome contributors of all experie
 ### 1. Fork and clone
 
 ```bash
-git clone https://github.com/your-username/clothss.git
-cd clothss
+git clone https://github.com/LASITW/UpDress.git
+cd UpDress
 ```
 
 ### 2. Set up the backend
@@ -51,7 +51,7 @@ npm install
 ### 4. Start dependent services (Postgres + Redis)
 
 ```bash
-docker compose up postgres redis -d
+docker compose up db redis -d
 ```
 
 ### 5. Configure environment

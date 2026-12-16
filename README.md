@@ -1,20 +1,16 @@
-# Clothss
-
-**TORUN**
-cd clothss   
-./scripts/dev.sh 
+# UpDress
 
 **Tinder for clothes.** Swipe through curated outfits, build a taste profile, and discover marketplace listings that match your aesthetic — powered by CLIP embeddings and a lightweight preference learning engine.
 
-[![CI](https://github.com/your-username/clothss/actions/workflows/ci.yml/badge.svg)](https://github.com/your-username/clothss/actions/workflows/ci.yml)
+[![CI](https://github.com/LASITW/UpDress/actions/workflows/ci.yml/badge.svg)](https://github.com/LASITW/UpDress/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 
 ---
 
-## What is Clothss?
+## What is UpDress?
 
-Clothss is a full-stack clothing discovery platform that:
+UpDress is a full-stack clothing discovery platform that:
 
 1. **Scrapes** editorial outfit images (Highsnobiety, END Clothing) and marketplace listings (Grailed, Depop, Vinted, Nike)
 2. **Classifies** every outfit using a two-branch CLIP pipeline — image-level aesthetics + item-level tag aggregation
@@ -112,8 +108,8 @@ Each anonymous session stores a JSONB vector:
 ### 1. Clone and configure
 
 ```bash
-git clone https://github.com/your-username/clothss.git
-cd clothss
+git clone https://github.com/LASITW/UpDress.git
+cd UpDress
 cp .env.example .env
 # Edit .env — set HF_API_KEY for CLIP classification
 ```
@@ -127,7 +123,6 @@ docker compose up
 Services:
 - API: http://localhost:8000
 - Docs: http://localhost:8000/docs
-- Frontend dev server: http://localhost:5173
 
 ### 3. Run database migrations
 
@@ -138,8 +133,18 @@ docker compose exec backend alembic upgrade head
 ### 4. Seed some data (optional)
 
 ```bash
-docker compose exec backend python -m app.scrapers.tasks scrape_editorial_sources
+docker compose exec backend python /app/scripts/seed_db.py
 ```
+
+### 5. Start the frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173.
 
 ---
 
@@ -268,7 +273,7 @@ All endpoints require an `X-Session-ID` header (UUID). If omitted, a new session
 ## Project Structure
 
 ```
-clothss/
+UpDress/
 ├── backend/
 │   ├── app/
 │   │   ├── api/routes/       # FastAPI route handlers

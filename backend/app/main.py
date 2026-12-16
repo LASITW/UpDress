@@ -31,7 +31,7 @@ if settings.ENVIRONMENT == "production":
 # FastAPI app
 # ---------------------------------------------------------------------------
 app = FastAPI(
-    title="Clothss API",
+    title="UpDress API",
     description=(
         "Clothing discovery platform — marketplace aggregation, "
         "CLIP-powered aesthetic classification, and preference learning."

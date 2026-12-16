@@ -1,7 +1,7 @@
 """
 User story integration test — verifies that each screen returns seeded data.
 
-Story: A new user opens Clothss for the first time.
+Story: A new user opens UpDress for the first time.
 
   Act 1  Swipe / Discover  →  cold-start deck shows diverse outfit cards
   Act 2  Browse            →  listing catalog returns all seeded items;

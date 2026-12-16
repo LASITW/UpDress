@@ -1,4 +1,4 @@
-# Clothss — Product Specification
+# UpDress — Product Specification
 
 ## Vision
 

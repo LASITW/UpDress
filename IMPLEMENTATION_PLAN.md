@@ -1,4 +1,4 @@
-# Clothss — Implementation Plan
+# UpDress — Implementation Plan
 
 ## Stack Justification
 
@@ -41,7 +41,7 @@
 ## Project Structure
 
 ```
-clothss/
+UpDress/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                  # FastAPI app entry point

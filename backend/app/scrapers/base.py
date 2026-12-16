@@ -81,7 +81,7 @@ class BaseScraper(ABC):
     source: str = ""
     base_url: str = ""
     rps: float = settings.DEFAULT_RPS
-    user_agent: str = "ClothssBot/1.0 (+https://clothss.com/bot)"
+    user_agent: str = "UpDressBot/1.0 (+https://github.com/LASITW/UpDress)"
 
     def __init__(self):
         self._bucket = TokenBucket(self.rps)

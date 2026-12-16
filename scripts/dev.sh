@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# dev.sh — one-command Clothss dev environment
+# dev.sh — one-command UpDress dev environment
 #
 # Usage:
 #   ./scripts/dev.sh          # start everything (Docker + frontend)
@@ -63,7 +63,7 @@ cmd_start() {
 
   echo ""
   echo "╔══════════════════════════════════════╗"
-  echo "║        Clothss Dev Environment        ║"
+  echo "║        UpDress Dev Environment       ║"
   echo "╚══════════════════════════════════════╝"
   echo ""
 

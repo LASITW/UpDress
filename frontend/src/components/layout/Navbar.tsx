@@ -13,7 +13,7 @@ export function Navbar() {
     <header className="fixed top-0 left-0 right-0 z-40 bg-zinc-950/80 backdrop-blur-md border-b border-zinc-800">
       <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
         <NavLink to="/" className="text-lg font-bold text-white tracking-tight">
-          clothss
+          UpDress
         </NavLink>
         <nav className="flex gap-1">
           {links.map(({ to, label }) => (

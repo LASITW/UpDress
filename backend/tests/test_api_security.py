@@ -1,5 +1,5 @@
 """
-Security-focused tests for the Clothss API
+Security-focused tests for the UpDress API
 
 Tests cover:
   - Session ID validation (400 on malformed UUID)

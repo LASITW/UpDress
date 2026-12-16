@@ -1,5 +1,5 @@
 """
-Shared pytest fixtures for the Clothss test suite.
+Shared pytest fixtures for the UpDress test suite.
 
 Strategy:
   - Unit tests (preference engine, deck curator, etc.) — no DB needed; plain Python.

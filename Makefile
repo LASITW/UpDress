@@ -1,5 +1,5 @@
 # =============================================================================
-# Clothss Makefile — common dev commands
+# UpDress Makefile — common dev commands
 # Run `make help` to see all targets
 # =============================================================================
 
@@ -11,7 +11,7 @@ PYTEST  := backend/.venv-test/bin/python -m pytest
 # ── Help ─────────────────────────────────────────────────────────────────────
 help:
 	@echo ""
-	@echo "  Clothss Dev Commands"
+	@echo "  UpDress Dev Commands"
 	@echo "  ────────────────────────────────────────"
 	@echo "  make start        Start everything (Docker + frontend)"
 	@echo "  make stop         Stop all Docker services"

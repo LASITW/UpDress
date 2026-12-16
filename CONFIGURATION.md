@@ -1,4 +1,4 @@
-# Clothss — Configuration & Design Decisions
+# UpDress — Configuration & Design Decisions
 
 ## Table of Contents
 1. [Environment Variables](#environment-variables)
