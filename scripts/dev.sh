@@ -46,6 +46,29 @@ wait_for_port() {
   success "$label is ready"
 }
 
+# ── Docker Desktop ────────────────────────────────────────────────────────────
+ensure_docker() {
+  if docker info &>/dev/null; then
+    return
+  fi
+  if [[ "$(uname)" != "Darwin" ]]; then
+    error "Docker daemon not running. Start it and try again."
+    exit 1
+  fi
+  info "Docker daemon not running — launching Docker Desktop …"
+  open -a Docker
+  local retries=30
+  while ! docker info &>/dev/null; do
+    retries=$((retries - 1))
+    if [[ $retries -eq 0 ]]; then
+      error "Docker Desktop did not start in time"
+      exit 1
+    fi
+    sleep 2
+  done
+  success "Docker Desktop is ready"
+}
+
 # ── .env setup ────────────────────────────────────────────────────────────────
 ensure_env() {
   if [[ ! -f .env ]]; then
@@ -59,6 +82,7 @@ ensure_env() {
 cmd_start() {
   require docker
   require node
+  ensure_docker
   ensure_env
 
   echo ""

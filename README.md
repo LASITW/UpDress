@@ -99,6 +99,8 @@ Each anonymous session stores a JSONB vector:
 
 ## Quick Start
 
+> **Shortcut:** `./scripts/dev.sh` does steps 2–5 automatically — starts Docker, runs migrations, seeds if empty, and launches the frontend. See the [Scripts](#scripts) section for all sub-commands.
+
 ### Prerequisites
 
 - Docker & Docker Compose
@@ -299,6 +301,21 @@ UpDress/
 ├── SPEC.md                   # Product specification
 └── IMPLEMENTATION_PLAN.md    # Technical design decisions
 ```
+
+---
+
+## Scripts
+
+`./scripts/dev.sh` is the one-command dev environment:
+
+| Command | What it does |
+|---|---|
+| `./scripts/dev.sh` | Start everything (Docker + frontend) |
+| `./scripts/dev.sh stop` | Stop all Docker services |
+| `./scripts/dev.sh reset` | Wipe database and restart fresh |
+| `./scripts/dev.sh test` | Run the backend test suite |
+| `./scripts/dev.sh seed` | Seed sample outfits + listings |
+| `./scripts/dev.sh logs` | Tail all service logs |
 
 ---
 
