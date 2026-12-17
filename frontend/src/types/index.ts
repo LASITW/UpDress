@@ -65,6 +65,23 @@ export interface Brand {
   is_followed: boolean;
 }
 
+export const AESTHETICS = [
+  "streetwear", "minimalist", "preppy", "old-money", "gorpcore",
+  "techwear", "y2k", "vintage", "workwear", "cottagecore",
+  "dark-academia", "avant-garde", "sport", "luxury-casual",
+];
+
+export interface BrandSubmission {
+  brand_name: string;
+  website: string;
+  contact_email: string;
+  sells: "men" | "women" | "unisex";
+  aesthetics: string[];
+  feed_url: string | null;
+  about: string | null;
+  permission: true;
+}
+
 export type ShopFor = "men" | "women" | "all";
 
 export interface Profile {
@@ -90,3 +107,10 @@ export const SWIPES_TO_UNLOCK = 10;
 
 export type SwipeDirection = "right" | "left";
 export type SwipeEventType = "swipe" | "save" | "tap" | "buy" | "share" | "swipe_after_detail";
+
+export interface Report {
+  kind: "remove_photos" | "wrong_label" | "other";
+  brand: string | null;
+  message: string;
+  contact_email: string | null;
+}

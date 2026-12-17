@@ -22,6 +22,7 @@ from app.scrapers.base import BaseScraper, RawListing, RawOutfit
 logger = logging.getLogger(__name__)
 
 PAGES_PER_FEED = 2         # 250 products each
+SMALL_PAGES = 4            # 30 each, for shops whose robots.txt rules out asking for more
 REQUEST_GAP = 3.0          # seconds
 MAX_LISTINGS_PER_STORE = 300
 MAX_PER_TYPE = 60   # keep one category from dominating a store's share
@@ -182,7 +183,9 @@ def detect_gender(product: dict, section: str | None, default: str) -> str:
 
 
 def resized(url: str, width: int = IMAGE_WIDTH) -> str:
-    """Ask Shopify's CDN for a given width instead of the original."""
+    """Ask Shopify's CDN for a given width instead of the original. Other hosts are left alone."""
+    if "cdn.shopify.com" not in url and "/cdn/shop/" not in url:
+        return url
     url = re.sub(r"[?&]width=\d+", "", url)
     return f"{url}{'&' if '?' in url else '?'}width={width}"
 
@@ -211,13 +214,15 @@ class BrandStoreScraper(BaseScraper):
         sections: dict[int, str | None] = {}
         for handle, section in self.store.collections or (("", None),):
             path = f"/collections/{handle}/products.json" if handle else "/products.json"
-            for page in range(1, PAGES_PER_FEED + 1):
-                batch = await self._fetch_page(path, page)
+            await self._fetch_robots()
+            size = 250 if self._is_allowed(self._page_url(path, 1, 250)) else 30
+            for page in range(1, (PAGES_PER_FEED if size == 250 else SMALL_PAGES) + 1):
+                batch = await self._fetch_page(path, page, size)
                 for p in batch:
                     both = p["id"] in products and sections[p["id"]] != section
                     sections[p["id"]] = "unisex" if both else section
                     products[p["id"]] = p
-                if len(batch) < 250:
+                if len(batch) < size:
                     break
         listings = self.parse_products(list(products.values()), sections)
         logger.info("%s: scraped %d listings", self.store.brand, len(listings))
@@ -226,23 +231,27 @@ class BrandStoreScraper(BaseScraper):
     async def scrape_outfits(self) -> list[RawOutfit]:
         return []   # looks are derived from listings, see services/catalog.py
 
-    async def _fetch_page(self, path: str, page: int) -> list[dict]:
+    def _page_url(self, path: str, page: int, size: int) -> str:
+        query = f"limit={size}&page={page}" if size != 30 else f"page={page}"   # 30 is the shops' default
+        return f"{self.base_url}{path}?{query}"
+
+    async def _fetch_page(self, path: str, page: int, size: int) -> list[dict]:
         await asyncio.sleep(REQUEST_GAP)
-        url = f"{self.base_url}{path}"
+        url = self._page_url(path, page, size)   # rules can depend on the part after "?"
         await self._fetch_robots()
         if not self._is_allowed(url):
             raise PermissionError(f"robots.txt disallows {url}")
         for wait in (60, None):
             async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-                resp = await client.get(
-                    url, params={"limit": 250, "page": page}, headers={"User-Agent": self.user_agent}
-                )
+                resp = await client.get(url, headers={"User-Agent": self.user_agent})
             if resp.status_code != 429:
                 resp.raise_for_status()
                 return resp.json().get("products", [])
+            retry_after = resp.headers.get("Retry-After", "")
+            if retry_after.isdigit() and int(retry_after) > 60:
+                break   # asked to stay away longer than a run lasts
             if wait:
-                retry_after = resp.headers.get("Retry-After", "")
-                await asyncio.sleep(min(int(retry_after), 300) if retry_after.isdigit() else wait)
+                await asyncio.sleep(int(retry_after) if retry_after.isdigit() else wait)
         raise RateLimited(url)
 
     def parse_products(
@@ -325,7 +334,8 @@ class BrandStoreScraper(BaseScraper):
 def look_fields(listing: RawListing, quality: float) -> dict:
     """Swipe-deck fields shared by every look built from a listing."""
     tags = listing.extra["tags"]
-    primary, *secondary = tags["aesthetic"]
+    # Feeds leave the style to be worked out from photos at the end of the import
+    primary, *secondary = tags["aesthetic"] or [None]
     return {
         "source_url": listing.url,
         "source_type": "brand_store",
@@ -333,7 +343,7 @@ def look_fields(listing: RawListing, quality: float) -> dict:
         "tags": {
             "aesthetic_primary": primary,
             "aesthetic_secondary": secondary,
-            "aesthetic_blend": {primary: 0.9, **{a: 0.4 for a in secondary}},
+            "aesthetic_blend": {primary: 0.9, **{a: 0.4 for a in secondary}} if primary else {},
             "color_palette": [tags["color_primary"]] if tags["color_primary"] else [],
             "fits": [tags["fit"]] if tags["fit"] else [],
             "item_types": [tags["type"]],

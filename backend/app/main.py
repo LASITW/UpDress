@@ -11,7 +11,8 @@ from slowapi.middleware import SlowAPIMiddleware
 from app.core.config import settings
 from app.core.logging_config import configure_logging
 from app.core.rate_limit import limiter
-from app.api.routes import deck, swipes, outfits, listings, feed, brands, bookmarks, profile
+from app.services.upkeep import find_problems
+from app.api.routes import deck, swipes, outfits, listings, feed, brands, bookmarks, profile, reports, submissions
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -69,6 +70,8 @@ app.include_router(feed.router)
 app.include_router(brands.router)
 app.include_router(bookmarks.router)
 app.include_router(profile.router)
+app.include_router(submissions.router)
+app.include_router(reports.router)
 
 
 # ---------------------------------------------------------------------------
@@ -77,6 +80,14 @@ app.include_router(profile.router)
 @app.get("/health", tags=["meta"])
 async def health():
     return {"status": "ok", "environment": settings.ENVIRONMENT}
+
+
+@app.get("/health/upkeep", tags=["meta"])
+@limiter.limit("10/minute")
+async def upkeep_health(request: Request):
+    """For an outside monitor: 503 when the automatic jobs need a person. Details stay private."""
+    ok = not await find_problems()
+    return JSONResponse({"ok": ok}, status_code=200 if ok else 503)
 
 
 # ---------------------------------------------------------------------------

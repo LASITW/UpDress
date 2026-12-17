@@ -28,6 +28,8 @@ services:
       - db
       - redis
     env_file: .env
+    environment:
+      CLIP_MODEL_DIR: /models
     ports:
       - "8000:8000"
     volumes:
@@ -44,6 +46,8 @@ services:
       - db
       - redis
     env_file: .env
+    environment:
+      CLIP_MODEL_DIR: /models
     volumes:
       - ./backend:/app
       - model_cache:/models
@@ -58,6 +62,8 @@ services:
       - db
       - redis
     env_file: .env
+    environment:
+      CLIP_MODEL_DIR: /models
     volumes:
       - ./backend:/app
       - model_cache:/models

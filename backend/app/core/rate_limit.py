@@ -1,24 +1,28 @@
 """
-Rate limiter configuration (slowapi + Redis).
+Rate limiter configuration (slowapi, counted in this process's memory).
 Apply the `limiter` instance and `@limiter.limit(...)` decorators to routes.
 
-Default limits (per IP or session):
+Default limits (per address):
   - General read endpoints:   60/minute
   - Write endpoints (swipes): 120/minute  (user can swipe fast)
   - Auth-adjacent mutations:  20/minute
   - Heavy ML/search routes:   30/minute
 """
+import os
+
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 
-def _get_identifier(request) -> str:
+def client_address(request) -> str:
     """
-    Use X-Session-ID header as the rate-limit key so anonymous users
-    are bucketed by session rather than IP (useful behind a proxy).
-    Falls back to client IP.
+    Who to count requests against. Never the session ID: a script can invent a
+    new one for every request. Vercel sets X-Real-IP itself, so callers can't
+    fake it there; anywhere else the header is ignored.
     """
-    return request.headers.get("X-Session-ID") or get_remote_address(request)
+    if os.environ.get("VERCEL"):
+        return request.headers.get("X-Real-IP") or get_remote_address(request)
+    return get_remote_address(request)
 
 
-limiter = Limiter(key_func=_get_identifier, default_limits=["200/minute"])
+limiter = Limiter(key_func=client_address, default_limits=["200/minute"])

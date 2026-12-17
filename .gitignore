@@ -18,6 +18,16 @@ backend/celerybeat-schedule
 
 # Environment variables
 .env
+.env.production
+.env.local
+
+# Live site: local link and database backups (they hold people's data)
+.vercel
+backups/
+
+# Partner feeds: the links contain private keys
+backend/feeds.json
+backend/feeds/
 
 # macOS
 .DS_Store
@@ -28,3 +38,4 @@ backend/celerybeat-schedule
 
 # Node (handled by frontend/.gitignore too)
 node_modules/
+.env*

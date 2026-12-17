@@ -11,6 +11,7 @@ export function useSwipeSession() {
   const { mutate } = useMutation({
     mutationFn: ({ outfitId, direction }: { outfitId: string; direction: SwipeDirection }) =>
       recordSwipe(outfitId, direction),
+    retry: 3,   // saved in the background; the API counts a repeat once
     onSuccess: () => {
       for (const key of ["profile", "feed"]) {
         queryClient.invalidateQueries({ queryKey: [key] });

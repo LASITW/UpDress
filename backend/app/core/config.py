@@ -22,9 +22,17 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change_me_in_production"
     ENVIRONMENT: str = "development"
 
+    # Where products come from: "stores" (brands' public shop pages), "feeds"
+    # (files partners supply, listed in FEEDS_FILE), or both
+    CATALOG_SOURCES: str = "stores,feeds"
+    FEEDS_FILE: str = "feeds.json"
+
     # Scraper settings
     DEFAULT_RPS: float = 0.5          # requests per second per domain
     MAX_RETRIES: int = 3
+
+    # Optional Discord or Slack webhook that upkeep problems are sent to
+    ALERT_WEBHOOK_URL: str = ""
 
 
 settings = Settings()

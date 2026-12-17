@@ -7,6 +7,7 @@
 #   ./scripts/dev.sh stop     # stop all Docker services
 #   ./scripts/dev.sh reset    # wipe DB volume and restart fresh
 #   ./scripts/dev.sh test     # run the backend test suite
+#   ./scripts/dev.sh test-db  # run the upkeep tests on a throwaway database
 #   ./scripts/dev.sh seed     # seed the DB with sample outfits + listings
 #   ./scripts/dev.sh logs     # tail all service logs
 # =============================================================================
@@ -160,6 +161,16 @@ cmd_reset() {
   cmd_start
 }
 
+# Upkeep tests against a throwaway database in the local Postgres
+cmd_test_db() {
+  local db=upkeep_test
+  docker compose exec -T db psql -q -U clothss -d clothss \
+    -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db"
+  export TEST_DATABASE_URL="postgresql+asyncpg://clothss:clothss@localhost:5432/$db"
+  (cd backend && DATABASE_URL="$TEST_DATABASE_URL" .venv-test/bin/python -P -m alembic upgrade head)
+  cmd_test tests/test_upkeep_database.py "$@"
+}
+
 cmd_test() {
   require python3
 
@@ -167,8 +178,7 @@ cmd_test() {
   if [[ ! -d "$VENV" ]]; then
     info "Creating test virtualenv (Python 3.11) …"
     python3.11 -m venv "$VENV" 2>/dev/null || python3 -m venv "$VENV"
-    "$VENV/bin/pip" install -q -e "$ROOT/backend[dev]"
-    "$VENV/bin/pip" install -q slowapi python-json-logger pytest-mock anyio
+    "$VENV/bin/pip" install -q -e "$ROOT/backend[dev,jobs,worker]"
   fi
 
   info "Running test suite …"
@@ -210,6 +220,7 @@ case "${1:-start}" in
   stop)      cmd_stop ;;
   reset)     cmd_reset ;;
   test)      shift; cmd_test "$@" ;;
+  test-db)   shift; cmd_test_db "$@" ;;
   seed)      cmd_seed ;;
   logs)      cmd_logs ;;
   help|--help|-h) cmd_help ;;

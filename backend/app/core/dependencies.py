@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator
 
 from fastapi import Header, HTTPException, Depends
@@ -35,8 +35,10 @@ async def get_session_id(
         )
         existing = result.scalar_one_or_none()
         if existing:
-            existing.last_active = datetime.now(timezone.utc)
-            await db.commit()
+            now = datetime.now(timezone.utc)
+            if now - existing.last_active > timedelta(days=1):   # a write a day, not per request
+                existing.last_active = now
+                await db.commit()
             return session_uuid
 
         # First visit: keep the ID the browser generated, or it would get a fresh

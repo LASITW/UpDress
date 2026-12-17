@@ -46,13 +46,14 @@ class BrandFollow(Base):
 
 
 class ScrapeJob(Base):
+    """One run of an automatic job: a store or feed import, or a daily upkeep step."""
     __tablename__ = "scrape_jobs"
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     source: Mapped[str] = mapped_column(String(50))
-    status: Mapped[str] = mapped_column(String(20), default="pending")
+    status: Mapped[str] = mapped_column(String(20), default="running")  # running | ok | failed | partial
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     listings_found: Mapped[int] = mapped_column(default=0)

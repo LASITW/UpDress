@@ -2,7 +2,7 @@
 In-memory index of everything rankable, so a request can score the whole
 catalogue with a few matrix products instead of shortlisting in SQL.
 
-About 2 KB per item. Rebuilt when the underlying rows change.
+About 2 KB per item, 1 KB over the network. Rebuilt when the underlying rows change.
 """
 import asyncio
 import time
@@ -10,7 +10,8 @@ import uuid
 from dataclasses import dataclass
 
 import numpy as np
-from sqlalchemy import select, text
+from pgvector.sqlalchemy import HALFVEC
+from sqlalchemy import LargeBinary, cast, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.listing import Listing
@@ -87,23 +88,32 @@ def build_index(rows: list[dict]) -> CatalogIndex:
     )
 
 
+def compact(column):
+    """Fetch vectors as half-precision bytes: a sixth of the size of pgvector's text."""
+    return func.halfvec_send(cast(column, HALFVEC(512)), type_=LargeBinary)
+
+
+def unpack(data: bytes) -> np.ndarray:
+    return np.frombuffer(data, dtype=">f2", offset=4).astype(np.float32)   # skip the length header
+
+
 async def _load_listings(db: AsyncSession) -> CatalogIndex:
     rows = await db.execute(
-        select(Listing.id, Listing.tags, Listing.gender, Listing.brand, Listing.clip_embedding,
+        select(Listing.id, Listing.tags, Listing.gender, Listing.brand, compact(Listing.clip_embedding).label("vector"),
                Listing.price, Listing.listed_at, Listing.condition)
         .where(Listing.available.is_(True))
     )
     return await asyncio.to_thread(build_index, [
         {"id": r.id, "tags": r.tags, "gender": r.gender, "brand": r.brand,
          "type": (r.tags or {}).get("type"), "aesthetic": ((r.tags or {}).get("aesthetic") or [None])[0],
-         "vector": r.clip_embedding, "price": r.price, "date": r.listed_at, "condition": r.condition}
+         "vector": unpack(r.vector) if r.vector else None, "price": r.price, "date": r.listed_at, "condition": r.condition}
         for r in rows
     ])
 
 
 async def _load_outfits(db: AsyncSession) -> CatalogIndex:
     rows = await db.execute(
-        select(Outfit.id, Outfit.tags, Outfit.gender, Outfit.clip_embedding, Outfit.created_at)
+        select(Outfit.id, Outfit.tags, Outfit.gender, compact(Outfit.clip_embedding).label("vector"), Outfit.created_at)
         .where(Outfit.available.is_(True))
     )
     return await asyncio.to_thread(build_index, [
@@ -111,7 +121,7 @@ async def _load_outfits(db: AsyncSession) -> CatalogIndex:
          "brand": ((r.tags or {}).get("brands") or [None])[0],
          "type": ((r.tags or {}).get("item_types") or [None])[0],
          "aesthetic": (r.tags or {}).get("aesthetic_primary"),
-         "vector": r.clip_embedding, "price": None, "date": r.created_at, "condition": None}
+         "vector": unpack(r.vector) if r.vector else None, "price": None, "date": r.created_at, "condition": None}
         for r in rows
     ])
 

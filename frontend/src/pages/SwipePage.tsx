@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { StyleBar } from "../components/profile/StyleBar";
 import { vibeLabel } from "../components/profile/labels";
 import { SwipeDeck } from "../components/swipe/SwipeDeck";
+import { useDeck } from "../hooks/useDeck";
 import { useProfile } from "../hooks/useProfile";
 import { SWIPES_TO_UNLOCK } from "../types";
 
@@ -30,6 +31,7 @@ function TasteStatus() {
 
 export function SwipePage() {
   const { data: profile } = useProfile();
+  useDeck();   // starts now, alongside the profile rather than after it
   return (
     <div className="flex justify-center h-svh pt-[4.25rem] pb-4 px-4">
       <div className="flex flex-col gap-2 w-full max-w-sm h-full">

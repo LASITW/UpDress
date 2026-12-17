@@ -1,0 +1,12 @@
+# Never uploaded: secrets, local tools and tests
+.env*
+backend/.env*
+backend/feeds.json
+backend/feeds
+backend/.venv*
+backend/tests
+backups
+docs
+.claude
+node_modules
+frontend/dist

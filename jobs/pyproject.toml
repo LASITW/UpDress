@@ -1,0 +1,11 @@
+# The scheduled jobs' own install: the backend plus the image model.
+# Separate from backend/ because Vercel builds both at once, and two builds in
+# one folder delete each other's files.
+[project]
+name = "updress-jobs"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["clothss-backend[jobs]"]
+
+[tool.uv.sources]
+clothss-backend = { path = "../backend" }

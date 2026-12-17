@@ -25,7 +25,7 @@ async def get_outfit(
     result = await db.execute(
         select(Outfit)
         .options(selectinload(Outfit.items))
-        .where(Outfit.id == outfit_id)
+        .where(Outfit.id == outfit_id, Outfit.available.is_(True))
     )
     outfit = result.scalar_one_or_none()
     if not outfit:

@@ -1,14 +1,10 @@
+import { AESTHETICS } from "../../types";
+
 interface FilterPanelProps {
   filters: Record<string, string>;
   onChange: (key: string, value: string) => void;
   onClear: () => void;
 }
-
-const AESTHETICS = [
-  "streetwear", "minimalist", "preppy", "old-money", "gorpcore",
-  "techwear", "y2k", "vintage", "workwear", "cottagecore",
-  "dark-academia", "avant-garde", "sport", "luxury-casual",
-];
 
 const TYPES = [
   "t-shirt", "hoodie", "jacket", "coat", "shirt", "sweater",

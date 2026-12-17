@@ -7,6 +7,7 @@ from app.core.dependencies import get_db, get_session_id
 from app.core.rate_limit import limiter
 from app.models.swipe import Bookmark
 from app.models.listing import Listing
+from app.models.submission import not_hidden
 from app.schemas.listing import ListingOut
 
 router = APIRouter(prefix="/bookmarks", tags=["bookmarks"])
@@ -23,7 +24,7 @@ async def get_bookmarks(
     result = await db.execute(
         select(Listing)
         .join(Bookmark, Bookmark.listing_id == Listing.id)
-        .where(Bookmark.session_id == session_id)
+        .where(Bookmark.session_id == session_id, not_hidden(Listing.brand))
         .order_by(Bookmark.created_at.desc())
     )
     return result.scalars().all()

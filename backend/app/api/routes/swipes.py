@@ -1,6 +1,7 @@
 import uuid
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -54,6 +55,16 @@ async def record_swipe(
         event_type=payload.event_type,
     )
     db.add(swipe)
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Sent twice, such as a retry after a dropped connection: count it once
+        await db.rollback()
+        first = await db.scalar(select(Swipe).where(
+            Swipe.session_id == session_id, Swipe.outfit_id == payload.outfit_id,
+            Swipe.event_type.in_(("swipe", "swipe_after_detail")),
+        ))
+        return SwipeOut.model_validate(first, from_attributes=True)
 
     # Update preference vector
     engine = PreferenceEngine()

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import String, DateTime, ForeignKey, Index
+from sqlalchemy import String, DateTime, ForeignKey, Index, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,6 +30,8 @@ class Swipe(Base):
         Index("ix_swipes_session_id", "session_id"),
         Index("ix_swipes_outfit_id", "outfit_id"),
         Index("ix_swipes_timestamp", "timestamp"),
+        Index("swipes_once", "session_id", "outfit_id", unique=True,
+              postgresql_where=text("event_type IN ('swipe', 'swipe_after_detail')")),
     )
 
 
@@ -51,4 +53,5 @@ class Bookmark(Base):
 
     __table_args__ = (
         Index("ix_bookmarks_session_id", "session_id"),
+        UniqueConstraint("session_id", "listing_id", name="bookmarks_once"),
     )

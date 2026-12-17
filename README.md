@@ -12,12 +12,12 @@
 
 UpDress is a full-stack clothing discovery platform that:
 
-1. **Scrapes** editorial outfit images (Highsnobiety, END Clothing) and marketplace listings (Grailed, Depop, Vinted, Nike)
+1. **Imports** current products from 25 brand stores, following each one's `robots.txt`
 2. **Classifies** every outfit using a two-branch CLIP pipeline — image-level aesthetics + item-level tag aggregation
 3. **Learns** your taste from swipe interactions via a weighted preference vector with time decay
 4. **Surfaces** outfits and listings ranked by cosine similarity to your evolving taste profile
 
-No account required — preferences live in an anonymous session (UUID in localStorage), migrated to an account on sign-up.
+No account required — preferences live in an anonymous session (UUID in localStorage), kept on the server. Accounts are planned.
 
 ---
 
@@ -75,6 +75,24 @@ PostgreSQL (pgvector)
     ├── outfits.tags             — GIN index (JSONB)
     └── listings.tags            — GIN index (JSONB)
 ```
+
+### Where products come from
+
+`CATALOG_SOURCES` in `.env` picks either or both:
+
+- **`feeds`**: product files that brands or affiliate networks (Awin, CJ, Rakuten, Impact)
+  supply once they approve you. Copy `backend/feeds.example.json` to `backend/feeds.json`, add
+  each feed link, then run `docker compose exec backend python -m app.services.catalog`. CSV,
+  TSV, pipe-delimited and XML files work, including Google Shopping format, zipped or not.
+  `feeds.json` is ignored by git because the links contain private keys. Only USD prices are kept.
+- **`stores`**: the public product pages of the brands in `brand_stores.py`. Being public doesn't
+  make the photos free to republish, so use this for local development.
+
+**On a public site, set `CATALOG_SOURCES=feeds`** and start from an empty database. Check that
+each program's terms cover showing the photos and analysing them with an image model.
+
+Brands can ask to be listed at `/submit-brand`. Review them with
+`docker compose exec backend python -m app.services.submissions`.
 
 ### How recommendations work
 
@@ -351,3 +369,18 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Live site
+
+https://updress.vercel.app runs on Vercel and Supabase free plans. Imports, backups and clean-up run by
+themselves on the schedules in [backend/app/jobs.py](backend/app/jobs.py). Celery and Redis are only
+used locally.
+
+| Command | What it does |
+|---|---|
+| `./scripts/setup-production.sh <supabase-project-ref>` | One-time setup |
+| `./scripts/deploy.sh` | Test, back up and publish (`--first` the first time, `--undo` to go back) |
+| `./scripts/dev.sh test-db` | Test the upkeep jobs on a throwaway database |
+
+From `backend/`, with the live settings loaded: `python -m app.services.reports` reads removal
+requests and hides a brand; `python -m app.services.upkeep check` lists problems.

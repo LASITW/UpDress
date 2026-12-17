@@ -218,6 +218,7 @@ class DeckCurator:
                 Swipe.session_id == session_id,
                 Swipe.direction == "right",
                 Outfit.clip_embedding.is_not(None),
+                Outfit.available.is_(True),
             )
             .order_by(Swipe.timestamp.desc())
             .limit(40)

@@ -1,14 +1,20 @@
 """
-Catalogue refresh: loads current brand-store products into listings and their
-outfit photos into the swipe deck, then tags every item by how it looks.
+Catalogue refresh: loads current products from brand stores and partner feeds
+into listings and their outfit photos into the swipe deck, then tags every item
+by how it looks. CATALOG_SOURCES picks which of the two are used.
 
 Each store is committed as it finishes, so items appear progressively. Safe to
 re-run: rows are upserted, and only products not seen before are downloaded.
 
 Run by hand:  python -m app.services.catalog
+
+Online, the scheduled job (app/jobs.py) runs this in short turns: each turn takes
+the sources not yet refreshed today and stops before its time limit, and the next
+turn carries on.
 """
 import asyncio
 import logging
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -20,10 +26,13 @@ from sqlalchemy import bindparam, cast, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.db.base import AsyncSessionLocal
 from app.ml import local_clip
+from app.models.brand import ScrapeJob
 from app.models.listing import Listing
 from app.models.outfit import Outfit, OutfitItem
+from app.models.submission import HiddenBrand
 from app.scrapers.base import RawListing
 from app.scrapers.brand_stores import (
     NOT_A_LOOK,
@@ -34,12 +43,16 @@ from app.scrapers.brand_stores import (
     look_fields,
     resized,
 )
+from app.scrapers.product_feed import fetch_feed, load_feeds
+from app.services.catalog_index import compact, unpack
 
 logger = logging.getLogger(__name__)
 
 PHOTOS_PER_ITEM = 4          # enough to find the outfit shot
 MIN_OUTFIT_SCORE = 1.0
 STALE_AFTER = timedelta(days=7)
+BATCH = 50                   # products saved at a time; about a minute's work if all are new
+REFRESH_AFTER = timedelta(hours=20)   # a source refreshed more recently isn't due yet
 _LOCK_ID = 7_301_945         # arbitrary; stops two refreshes overlapping
 
 BRAND_PRIOR = (1.0, 0.5)     # weight of a brand's first and later aesthetics
@@ -57,6 +70,7 @@ async def _download(client: httpx.AsyncClient, limit: asyncio.Semaphore, url: st
                 rgba = image.convert("RGBA")
                 image = Image.new("RGB", rgba.size, "white")
                 image.paste(rgba, mask=rgba.getchannel("A"))
+            image.thumbnail((512, 512))   # feeds can serve full-size originals
             return image
         except Exception as e:
             logger.debug("Photo failed %s: %r", url, e)
@@ -114,6 +128,8 @@ def _relabelled(raw: RawListing) -> dict:
 
 async def _save_store(db: AsyncSession, raws: list[RawListing], now: datetime) -> int:
     """Upsert one store's products. Returns how many new looks were added."""
+    hidden = {name.lower() for name in await db.scalars(select(HiddenBrand.name))}
+    raws = [r for r in raws if (r.brand or "").lower() not in hidden]
     if not raws:
         return 0
     known = {
@@ -183,29 +199,29 @@ async def _save_store(db: AsyncSession, raws: list[RawListing], now: datetime) -
 
 async def _retag_aesthetics(db: AsyncSession) -> None:
     """Score every available item against every aesthetic, relative to the rest."""
-    slugs = {s.slug: s for s in STORES}
+    styles = {s.slug: s.aesthetics for s in STORES} | {f.source: f.aesthetics for f in load_feeds()}
     rows = (await db.execute(
-        select(Listing.id, Listing.source, Listing.tags, Listing.gender, Listing.clip_embedding)
+        select(Listing.id, Listing.source, Listing.tags, Listing.gender, compact(Listing.clip_embedding).label("vector"))
         .where(Listing.available.is_(True), Listing.clip_embedding.is_not(None))
     )).all()
     if len(rows) < 50:
         return   # too few items to standardise against
     priors = np.zeros((len(rows), len(local_clip.AESTHETICS)), dtype=np.float32)
     for i, row in enumerate(rows):
-        store = slugs.get(row.source)
-        for rank, name in enumerate(store.aesthetics if store else ()):
+        for rank, name in enumerate(styles.get(row.source, ())):
             priors[i, local_clip.AESTHETICS.index(name)] = BRAND_PRIOR[min(rank, 1)]
-    blends = local_clip.aesthetic_blends(np.array([r.clip_embedding for r in rows], dtype=np.float32), priors)
+    vectors = [unpack(r.vector) for r in rows]
+    blends = local_clip.aesthetic_blends(np.array(vectors), priors)
 
     listing_updates, outfit_updates = [], []
-    for row, blend in zip(rows, blends):
+    for row, vector, blend in zip(rows, vectors, blends):
         order = np.argsort(-blend)[:3]
         top = {local_clip.AESTHETICS[j]: round(float(blend[j]), 3) for j in order}
         # The lead style always counts; others only when they are a real presence
         names = [n for k, (n, p) in enumerate(top.items()) if k == 0 or p >= 0.2]
         new_tags = {**row.tags, "aesthetic": names, "aesthetic_blend": top, "styled_for": None}
         if row.gender == "unisex":
-            new_tags["styled_for"] = local_clip.lookbook_section(np.array(row.clip_embedding))
+            new_tags["styled_for"] = local_clip.lookbook_section(vector)
         listing_updates.append({"row_id": row.id, "new_tags": new_tags})
         outfit_updates.append({
             "row_id": uuid.uuid5(row.id, "look"),
@@ -230,7 +246,7 @@ async def _retire_old_rows(db: AsyncSession, now: datetime) -> None:
     await db.execute(
         update(Listing)
         .where(or_(
-            Listing.source.in_([s.slug for s in STORES]) & (Listing.scraped_at < now - STALE_AFTER),
+            (Listing.source.in_([s.slug for s in STORES]) | Listing.source.like("feed:%")) & (Listing.scraped_at < now - STALE_AFTER),
             Listing.source_id.regexp_match(r"^(grailed|depop|vinted|nike)-\d{3}$"),
             func.cardinality(Listing.images) == 0,
             Listing.id.in_(not_clothing),
@@ -255,42 +271,104 @@ async def _retire_old_rows(db: AsyncSession, now: datetime) -> None:
     )
 
 
-async def refresh_catalog() -> tuple[int, int]:
-    """Returns (products seen, new looks). Raises if no store could be read."""
+def _sources() -> list[tuple[str, str, object]]:
+    """(id, name, function returning its products) for everything this install imports."""
+    wanted = {s.strip() for s in settings.CATALOG_SOURCES.split(",")}
+    feeds = [(f.source, f.slug, lambda f=f: fetch_feed(f)) for f in (load_feeds() if "feeds" in wanted else ())]
+    stores = [
+        (s.slug, s.brand, lambda s=s: BrandStoreScraper(s).scrape_listings())
+        for s in (STORES if "stores" in wanted else ())
+    ]
+    return feeds + stores
+
+
+async def _due(db: AsyncSession, now: datetime) -> list[tuple[str, str, object]]:
+    """Sources not refreshed lately, least recently tried first, so one that hangs can't block the rest."""
+    rows = await db.execute(
+        select(ScrapeJob.source, func.max(ScrapeJob.started_at).label("tried"),
+               func.max(ScrapeJob.started_at).filter(ScrapeJob.status == "ok").label("worked"))
+        .group_by(ScrapeJob.source)
+    )
+    history = {r.source: r for r in rows}
+    due = [s for s in _sources() if s[0] not in history
+           or history[s[0]].worked is None or history[s[0]].worked < now - REFRESH_AFTER]
+    never = datetime.min.replace(tzinfo=timezone.utc)
+    return sorted(due, key=lambda s: history[s[0]].tried if s[0] in history else never)
+
+
+async def refresh_catalog(only_due: bool = False, seconds: float | None = None) -> tuple[int, int]:
+    """
+    Returns (products seen, new looks). Raises if nothing could be read.
+    `seconds` is how long to keep starting new work; about a minute more may be spent finishing.
+    """
+    deadline = time.monotonic() + seconds if seconds else float("inf")
     async with AsyncSessionLocal() as lock_db:
+        # Held by this transaction, so it's released even if the run is killed
         got_lock = (await lock_db.execute(
-            text("SELECT pg_try_advisory_lock(:id)"), {"id": _LOCK_ID}
+            text("SELECT pg_try_advisory_xact_lock(:id)"), {"id": _LOCK_ID}
         )).scalar_one()
         if not got_lock:
             logger.info("Another catalogue refresh is already running")
             return 0, 0
-        try:
-            return await _refresh()
-        finally:
-            await lock_db.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": _LOCK_ID})
+        return await _refresh(only_due, deadline)
 
 
-async def _refresh() -> tuple[int, int]:
+async def _save(name: str, raws: list[RawListing], now: datetime, deadline: float) -> tuple[int, bool]:
+    """Returns (new looks, whether everything was saved before the deadline)."""
+    looks = 0
+    for start in range(0, len(raws), BATCH):
+        if time.monotonic() > deadline:
+            return looks, False
+        async with AsyncSessionLocal() as db:
+            looks += await _save_store(db, raws[start : start + BATCH], now)
+            await db.commit()
+    print(f"{name}: {len(raws)} products, {looks} new looks", flush=True)
+    return looks, True
+
+
+async def _finish(job_id: uuid.UUID, status: str, found: int = 0, error: str | None = None) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(ScrapeJob).where(ScrapeJob.id == job_id).values(
+            status=status, completed_at=datetime.now(timezone.utc), listings_found=found,
+            errors={"error": error} if error else {},
+        ))
+        await db.commit()
+
+
+async def _refresh(only_due: bool, deadline: float) -> tuple[int, int]:
     now = datetime.now(timezone.utc)
+    async with AsyncSessionLocal() as db:
+        sources = await _due(db, now) if only_due else _sources()
+    if only_due and not sources:
+        return 0, 0
     seen = looks = 0
-    # One store at a time: Shopify limits requests per visitor across all its stores
-    for store in STORES:
+    # One at a time: Shopify limits requests per visitor across all its stores
+    for source, name, fetch in sources:
+        if time.monotonic() > deadline:
+            break
+        job = ScrapeJob(id=uuid.uuid4(), source=source, status="running", started_at=datetime.now(timezone.utc))
+        async with AsyncSessionLocal() as db:
+            db.add(job)
+            await db.commit()
         try:
-            raws = await BrandStoreScraper(store).scrape_listings()
+            raws = await fetch()
+            if not raws:
+                raise RuntimeError("no products found")
+            new, finished = await _save(name, raws, now, deadline)
         except RateLimited:
-            logger.warning("Rate limited at %s; stopping here until the next refresh", store.brand)
+            logger.warning("Rate limited at %s; stopping here until the next refresh", name)
+            await _finish(job.id, "failed", error="rate limited")
             break
         except Exception as e:
-            logger.warning("Skipping %s: %r", store.brand, e)
+            logger.warning("Skipping %s: %r", name, e)
+            # The kind of error only: a feed's message could include its private link
+            await _finish(job.id, "failed", error=type(e).__name__)
             continue
-        async with AsyncSessionLocal() as db:
-            added = await _save_store(db, raws, now)
-            await db.commit()
+        await _finish(job.id, "ok" if finished else "partial", len(raws))
+        looks += new
         seen += len(raws)
-        looks += added
-        print(f"{store.brand}: {len(raws)} products, {added} new looks", flush=True)
     if not seen:
-        raise RuntimeError("No brand store could be read; catalogue left unchanged")
+        raise RuntimeError("No store or feed could be read; catalogue left unchanged")
 
     async with AsyncSessionLocal() as db:
         await _retire_old_rows(db, now)

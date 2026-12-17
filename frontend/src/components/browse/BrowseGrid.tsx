@@ -2,6 +2,7 @@ import type { Listing } from "../../types";
 import { useBookmarks } from "../../hooks/useBookmarks";
 import { vibeLabel } from "../profile/labels";
 import { SaveButton } from "../ui/SaveButton";
+import { photo } from "../../lib/photo";
 
 interface BrowseGridProps {
   listings: Listing[];
@@ -14,6 +15,9 @@ interface ListingTileProps {
   onToggleSaved: () => void;
 }
 
+/** Partner products earn a commission, which visitors must be told about. */
+const isAffiliate = (listing: Listing) => listing.source.startsWith("feed:");
+
 export function ListingTile({ listing, saved, onToggleSaved }: ListingTileProps) {
   const aesthetic = (listing.tags?.aesthetic as string[] | undefined)?.[0];
 
@@ -21,7 +25,7 @@ export function ListingTile({ listing, saved, onToggleSaved }: ListingTileProps)
     <a
       href={listing.url}
       target="_blank"
-      rel="noopener noreferrer"
+      rel={`noopener noreferrer${isAffiliate(listing) ? " sponsored" : ""}`}
       className="group relative bg-zinc-900 rounded-2xl overflow-hidden hover:ring-1 hover:ring-violet-600 transition-all"
     >
       <SaveButton saved={saved} onClick={onToggleSaved} />
@@ -30,7 +34,7 @@ export function ListingTile({ listing, saved, onToggleSaved }: ListingTileProps)
       <div className="aspect-[3/4] overflow-hidden bg-zinc-800">
         {listing.images[0] ? (
           <img
-            src={listing.images[0]}
+            src={photo(listing.images[0], 480)}
             alt={listing.title}
             loading="lazy"
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -84,6 +88,12 @@ export function BrowseGrid({ listings, isLoading }: BrowseGridProps) {
   }
 
   return (
+    <>
+    {listings.some(isAffiliate) && (
+      <p className="text-xs text-zinc-400 mb-3">
+        We may earn a commission when you buy through links here.
+      </p>
+    )}
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
       {listings.map((listing) => (
         <ListingTile
@@ -94,5 +104,6 @@ export function BrowseGrid({ listings, isLoading }: BrowseGridProps) {
         />
       ))}
     </div>
+    </>
   );
 }

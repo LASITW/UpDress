@@ -141,7 +141,7 @@ class TestBaseScraper:
 
     def test_disallowed_url_returns_false(self):
         from app.scrapers.base import BaseScraper
-        from robotexclusionrulesparser import RobotExclusionRulesParser
+        from protego import Protego
 
         class DummyScraper(BaseScraper):
             source = "test"
@@ -150,9 +150,7 @@ class TestBaseScraper:
             async def scrape_outfits(self): return []
 
         scraper = DummyScraper()
-        parser = RobotExclusionRulesParser()
-        parser.parse("User-agent: *\nDisallow: /admin/\n")
-        scraper._robots = parser
+        scraper._robots = Protego.parse("User-agent: *\nDisallow: /admin/\n")
         scraper._robots_fetched = True
 
         assert scraper._is_allowed("https://example.com/admin/page") is False

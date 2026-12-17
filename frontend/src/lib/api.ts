@@ -1,9 +1,9 @@
 import { getSessionId } from "./session";
 import type {
-  Because, Brand, Listing, Outfit, Profile, ShopFor, SwipeDirection, SwipeEventType, Vibe,
+  Because, Brand, BrandSubmission, Listing, Outfit, Profile, Report, ShopFor, SwipeDirection, SwipeEventType, Vibe,
 } from "../types";
 
-const BASE_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const BASE_URL = import.meta.env.VITE_API_URL ?? (import.meta.env.PROD ? "/api" : "http://localhost:8000");
 
 async function send(path: string, options: RequestInit = {}): Promise<Response> {
   const res = await fetch(`${BASE_URL}${path}`, {
@@ -79,6 +79,16 @@ export const getFeed = (page: number, type: string): Promise<Listing[]> =>
   request(`/feed?page=${page}${type ? `&type=${type}` : ""}`);
 
 export const getBecause = (): Promise<Because[]> => request("/feed/because");
+
+// ── Brand submissions ─────────────────────────────────────────────────────
+export const getSubmissionTerms = (): Promise<{ permission: string }> =>
+  request("/brand-submissions/terms");
+
+export const submitBrand = (submission: BrandSubmission): Promise<{ status: string }> =>
+  request("/brand-submissions", { method: "POST", body: JSON.stringify(submission) });
+
+export const sendReport = (report: Report): Promise<{ status: string }> =>
+  request("/reports", { method: "POST", body: JSON.stringify(report) });
 
 // ── Brands ────────────────────────────────────────────────────────────────
 export const getRecommendedBrands = (): Promise<Brand[]> =>

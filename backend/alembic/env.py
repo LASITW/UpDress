@@ -2,15 +2,15 @@ import asyncio
 from logging.config import fileConfig
 
 from sqlalchemy import pool
-from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
 
 from app.core.config import settings
-from app.db.base import Base
+from app.db.base import Base, connection_options
 
 # Import all models so Alembic can detect them
-from app.models import session, listing, outfit, swipe, brand  # noqa: F401
+from app.models import session, listing, outfit, swipe, brand, submission  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
@@ -40,11 +40,9 @@ def do_run_migrations(connection):
 
 
 async def run_async_migrations():
-    connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    options = {**connection_options(settings.DATABASE_URL), "poolclass": pool.NullPool}
+    options.pop("pool_size", None)   # NullPool keeps no connections
+    connectable = create_async_engine(settings.DATABASE_URL, **options)
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await connectable.dispose()

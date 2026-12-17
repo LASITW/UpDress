@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
-from robotexclusionrulesparser import RobotExclusionRulesParser
+from protego import Protego
 
 from app.core.config import settings
 
@@ -85,7 +85,7 @@ class BaseScraper(ABC):
 
     def __init__(self):
         self._bucket = TokenBucket(self.rps)
-        self._robots: RobotExclusionRulesParser | None = None
+        self._robots: Protego | None = None
         self._robots_fetched = False
 
     async def _fetch_robots(self):
@@ -96,16 +96,14 @@ class BaseScraper(ABC):
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.get(robots_url, headers={"User-Agent": self.user_agent})
-                parser = RobotExclusionRulesParser()
-                parser.parse(resp.text)
-                self._robots = parser
+                self._robots = Protego.parse(resp.text)
         except Exception:
             self._robots = None
 
     def _is_allowed(self, url: str) -> bool:
         if self._robots is None:
             return True
-        return self._robots.is_allowed(self.user_agent, url)
+        return self._robots.can_fetch(url, self.user_agent)
 
     @retry(
         stop=stop_after_attempt(settings.MAX_RETRIES),

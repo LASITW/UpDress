@@ -13,6 +13,8 @@ import { useDeck } from "../../hooks/useDeck";
 
 const SWIPE_THRESHOLD = 100;   // px offset to trigger swipe
 const VELOCITY_THRESHOLD = 500; // px/s velocity to trigger swipe
+const REFILL_AT = 10;           // cards left when the next batch is fetched
+const PHOTOS_AHEAD = 8;         // photos loaded before their card is reached
 
 export function SwipeDeck() {
   const { isLoading, isError, isFetching, refetch } = useDeck();
@@ -25,14 +27,22 @@ export function SwipeDeck() {
   const nopeOpacity = useTransform(x, [-100, -20], [1, 0]);
   const controls = useAnimation();
   const swiping = useRef(false);
+  const dragged = useRef(false);
 
   const visibleCards = deck.slice(currentIndex, currentIndex + 3);
   const topCard = visibleCards[0];
 
-  // Refetch when deck is nearly exhausted
+  // Fetch more well before the deck runs out. Swiping on must not restart a fetch
+  // already under way, or a fast swiper would never get the next batch.
   useEffect(() => {
-    if (deck.length > 0 && currentIndex >= deck.length - 8) refetch();
+    if (deck.length > 0 && currentIndex >= deck.length - REFILL_AT) refetch({ cancelRefetch: false });
   }, [currentIndex, deck.length, refetch]);
+
+  useEffect(() => {
+    for (const card of deck.slice(currentIndex, currentIndex + PHOTOS_AHEAD)) {
+      new Image().src = card.image_url;
+    }
+  }, [currentIndex, deck]);
 
   const triggerSwipe = useCallback(
     async (direction: "right" | "left") => {
@@ -41,7 +51,7 @@ export function SwipeDeck() {
       swiping.current = true;
       try {
         const target = direction === "right" ? 600 : -600;
-        await controls.start({ x: target, opacity: 0, transition: { duration: 0.3 } });
+        await controls.start({ x: target, opacity: 0, transition: { duration: 0.18 } });
         controls.set({ x: 0, opacity: 1 });
         x.set(0);
         swipe(topCard.id, direction);
@@ -125,7 +135,11 @@ export function SwipeDeck() {
         drag="x"
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={0.8}
+        onPointerDownCapture={() => (dragged.current = false)}
+        onDragStart={() => (dragged.current = true)}
         onDragEnd={onDragEnd}
+        // Letting go of a drag also counts as a click, which would open the details
+        onClickCapture={(e) => dragged.current && e.stopPropagation()}
       >
         {/* Like indicator */}
         <motion.div

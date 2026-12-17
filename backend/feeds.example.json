@@ -1,0 +1,16 @@
+[
+  {
+    "slug": "example-network-brand",
+    "url": "https://the-feed-link-your-affiliate-network-gives-you",
+    "sells": "unisex",
+    "tier": "contemporary",
+    "max_items": 5000
+  },
+  {
+    "slug": "example-approved-brand",
+    "url": "feeds/a-file-the-brand-sent-you.csv",
+    "brand": "Brand Name",
+    "sells": "women",
+    "aesthetics": ["cottagecore"]
+  }
+]

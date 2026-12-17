@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.core.dependencies import get_db, get_session_id
 from app.core.rate_limit import limiter
 from app.models.listing import Listing
+from app.models.submission import not_hidden
 from app.schemas.listing import ListingOut
 from app.services.deck_curator import DeckCurator
 
@@ -89,7 +90,7 @@ async def get_listing(
 ):
     """Get a single listing by ID."""
     result = await db.execute(
-        select(Listing).where(Listing.id == listing_id)
+        select(Listing).where(Listing.id == listing_id, not_hidden(Listing.brand))
     )
     listing = result.scalar_one_or_none()
     if not listing:

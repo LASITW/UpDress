@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getBookmarks, removeBookmark } from "../lib/api";
 import type { Listing } from "../types";
+import { photo } from "../lib/photo";
 
 function SavedListingTile({ listing, onRemove }: { listing: Listing; onRemove: () => void }) {
   const [removing, setRemoving] = useState(false);
@@ -41,7 +42,8 @@ function SavedListingTile({ listing, onRemove }: { listing: Listing; onRemove: (
         <div className="aspect-[3/4] overflow-hidden bg-zinc-800">
           {listing.images[0] ? (
             <img
-              src={listing.images[0]}
+              src={photo(listing.images[0], 480)}
+              loading="lazy"
               alt={listing.title}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             />
